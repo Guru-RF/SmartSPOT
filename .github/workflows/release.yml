@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SmartSPOT: publish the four images of a version as a GitHub Release. Only when started by hand, and only when
 # every gate of image/release/gates.conf is cleared: the first job asks image/release/gates and stops there, with
-# every open gate named, before anything is fetched. Nothing is built here: the images are the ones a release run
+# every open gate named, before anything is fetched. No image is built here: the images are the ones a release run
 # of images.yml built on the tag, uploaded and checked; they are fetched from that run, checked again from their
-# files (check-upload, eligible --for release), and published as they are.
+# files (check-upload, eligible --for release), and published as they are. The check builds only the container
+# image/verify opens an image in (image/build.sh --builder).
 #
 #   gh workflow run release.yml --ref main -f version=1.0.0 -f run_id=<the run of images.yml>
 #
@@ -130,6 +131,8 @@ jobs:
           cd "$SMARTSPOT_SCRATCH/got"
           test -f "$NAME.img.xz"
           find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum >"$SMARTSPOT_SCRATCH/checked/$NAME.fetched.sha256"
+      - name: The builder container (image/verify opens the image in it)
+        run: image/build.sh --builder
       - name: Checked again from its files, and eligible for a release
         run: |
           set -o pipefail
