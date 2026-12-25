@@ -90,7 +90,8 @@ jobs:
           SMARTSPOT_WORK="$SMARTSPOT_SCRATCH/work" SMARTSPOT_OUT="$SMARTSPOT_SCRATCH/out" image/build.sh 2>&1 |
             tee "$SMARTSPOT_SCRATCH/report/$NAME.build.log"
           test -f "$SMARTSPOT_SCRATCH/out/$NAME.img.xz"
-          rm -rf "$SMARTSPOT_SCRATCH/work/build"
+          # The unpacked root belongs to the image's own users. The runner's rm cannot remove it, and a failure here used to throw away an image that had already been built.
+          sudo rm -rf "$SMARTSPOT_SCRATCH/work/build"
       - name: Verify, as its manifest says it was built
         run: |
           set -o pipefail
