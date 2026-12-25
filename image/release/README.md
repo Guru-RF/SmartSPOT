@@ -153,7 +153,8 @@ write, and only the release.
 
 ## Not decided here
 
-The five gates before an upload are decided in `DECISIONS.md` (2026-12-25).
-The four hardware gates and the decision to publish are not. The vocoder's
-patent status is not settled (`../VOCODER-NOTICE.md`), and the expiry of a
-patent is not taken as clearance.
+The gates are decided in `DECISIONS.md` (2026-12-25), including the decision
+to publish 1.0.0 before any of these images had been booted. Board testing
+follows. The vocoder's patent status is not settled
+(`../VOCODER-NOTICE.md`), and the expiry of a patent is not taken as
+clearance.

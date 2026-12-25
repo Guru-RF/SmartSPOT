@@ -793,15 +793,12 @@ class Eligible(unittest.TestCase):
         with open(os.path.join(RELEASE, "gates.conf"), encoding="utf-8") as f:
             gates = eligible.read_gates(f.read())
         self.assertTrue(gates)
-        cleared = {g[0]: g[1] for g in gates}
         self.assertEqual(
-            {name for name, state in cleared.items() if state != "open"},
-            {"source-cleared", "firmware-terms", "trademark", "source-hosting", "vocoder-distribution"},
-            "only the artifact gates are cleared, and only by a reviewed commit")
-        for name in ("hardware-pi4-ti", "hardware-pi5-ti", "hardware-pi4-wm8960", "hardware-pi5-wm8960", "release-decision"):
-            self.assertEqual(cleared[name], "open")
-        for state in cleared.values():
-            self.assertTrue(state == "open" or state.startswith("cleared:2026-12-25:image/release/DECISIONS.md"))
+            {g[0] for g in gates},
+            {"source-cleared", "firmware-terms", "trademark", "source-hosting", "vocoder-distribution",
+             "hardware-pi4-ti", "hardware-pi5-ti", "hardware-pi4-wm8960", "hardware-pi5-wm8960", "release-decision"})
+        for gate, state, _when, _applies, _what in gates:
+            self.assertTrue(state.startswith("cleared:2026-12-25:image/release/DECISIONS.md"), gate)
 
     def test_the_command_says_no_and_exits_1(self):
         d = tmpdir(self)

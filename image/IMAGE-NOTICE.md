@@ -3,9 +3,9 @@
 This text is installed in every image as
 `/usr/share/doc/smartspot/IMAGE-NOTICE.md`. The decisions that let an image
 of version 1.0.0 be uploaded at all are in
-`/opt/smartspot/image/release/DECISIONS.md` (2026-12-25). A GitHub Release
-is still not made: each exact image still has to pass on its own board, and
-the owner still publishes by hand (`gates.conf`, the `release` gates).
+`/opt/smartspot/image/release/DECISIONS.md` (2026-12-25). The owner released
+1.0.0 then, without a prior boot of these exact images. Board testing
+follows publication.
 
 The build that made a given image, its digests and its pins are in the
 `….manifest.txt` written next to it.
@@ -26,9 +26,10 @@ image.
   `/opt/smartspot`. Its original code is GPL-3.0-or-later
   (`/opt/smartspot/LICENSE`, the owner's choice of December 2026); an image
   built from older source has no licence file there.
-  The notices of the code ported into it are below. Whether an image of
-  version 1.0.0 may be uploaded is `image/release/DECISIONS.md`; publishing
-  it still waits on the hardware gates.
+  The notices of the code ported into it are below. Version 1.0.0 is
+  released on the owner's decision of 2026-12-25
+  (`image/release/DECISIONS.md`); a boot of that exact image was not
+  required first.
 - **The onboarding** (`/usr/local/lib/smartspot-setup`): Python, what runs is
   the source; GPL-3.0-or-later. Parts are adapted from TailChaser
   (GPL-3.0-or-later): see `PROVENANCE.md` and `LICENSES/` next to this file.

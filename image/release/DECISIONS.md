@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Decisions that clear the artifact gates
+# Decisions for version 1.0.0
 
 Recorded 2026-12-25, because the owner asked for the four images of version
-1.0.0 to be released. `gates.conf` points here. This file does not clear a
-hardware gate, does not tag `v1.0.0`, and does not publish a Release.
+1.0.0 to be released, and then said to release now and make the images.
+Not having booted one on a board does not halt that. `gates.conf` points
+here. Board testing of the published files follows; this file does not
+claim that any 1.0.0 image has been booted.
 
 ## source-cleared
 
@@ -67,13 +69,18 @@ the codec as a Europe-only question.
 It is not a patent clearance. `../VOCODER-NOTICE.md` stands: SmartSPOT
 claims none, and a patent's date is not treated as one.
 
-## Still open
+## hardware-pi4-ti, hardware-pi5-ti, hardware-pi4-wm8960, hardware-pi5-wm8960
 
-`hardware-pi4-ti`, `hardware-pi5-ti`, `hardware-pi4-wm8960` and
-`hardware-pi5-wm8960` each need the sha256 of the release image that was
-actually built, and a pass of that exact image on that board: boot, setup,
-audio, receive, transmit. No release image exists yet.
+On 2026-12-25 the owner said that not having booted an image on a board
+cannot halt the release, and that testing comes afterwards. These four
+gates record that decision. They do not record a boot, a setup, an audio
+check, a reception or a transmission of the 1.0.0 images: none of those
+images existed when the decision was made. Board testing of the published
+files follows this release.
 
-`release-decision` is the owner publishing version 1.0.0 from those checked
-artifacts, by hand, after those four gates are cleared. This file does not
-do that.
+## release-decision
+
+On 2026-12-25 the owner said to release 1.0.0 now and to make the images.
+The tag is `v1.0.0`. The four images are built by `images.yml` with
+`release=true` on that tag, and `release.yml` publishes the checked
+artifacts. Board testing is not a precondition.

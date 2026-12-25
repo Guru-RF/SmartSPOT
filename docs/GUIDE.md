@@ -6,11 +6,11 @@ hotspot: what it does and how you use it on the air is in the
 1.0.0: which one to take, how to check it, and where the rest is written
 down.
 
-**No image has been published yet.** The five gates that allow an upload are
-cleared in [`image/release/DECISIONS.md`](../image/release/DECISIONS.md). A
-Release still waits on the four hardware gates and the decision to publish
-([`image/release/gates.conf`](../image/release/gates.conf)). Until then you
-can build an image yourself: [image/README.md](../image/README.md#building).
+Version 1.0.0 is released from the tag `v1.0.0`. The decisions are in
+[`image/release/DECISIONS.md`](../image/release/DECISIONS.md). The four
+images are built on GitHub from that tag; board testing follows publication
+and was not required first. You can also build an image yourself:
+[image/README.md](../image/README.md#building).
 
 ## Which image
 
