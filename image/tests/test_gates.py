@@ -55,18 +55,20 @@ class Gates(unittest.TestCase):
                 rc = gates.main(argv)
             return rc, out.getvalue()
 
-    def test_this_tree_is_not_cleared_for_anything(self):
-        """gates.conf as it stands: a workflow that asks stops, for an artifact and for a release."""
-        for stage in ("artifact", "release"):
-            with self.subTest(stage):
-                rc, out = self.run_main(stage)
-                self.assertEqual(rc, 1)
-                self.assertIn("NOT cleared", out)
-                self.assertNotIn("yes  ", out)
+    def test_artifact_gates_are_cleared_and_a_release_still_stops(self):
+        """The five upload gates point at DECISIONS.md. Hardware and the publish decision stay open."""
+        rc, out = self.run_main("artifact")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("OPEN  gate ", out)
+        self.assertIn("every gate for upload as an artifact is cleared", out)
         rc, out = self.run_main("release")
-        for name in ("source-cleared", "firmware-terms", "trademark", "source-hosting", "vocoder-distribution", "hardware-pi4-ti",
-                     "hardware-pi5-ti", "hardware-pi4-wm8960", "hardware-pi5-wm8960", "release-decision"):
+        self.assertEqual(rc, 1)
+        self.assertIn("NOT cleared", out)
+        for name in ("hardware-pi4-ti", "hardware-pi5-ti", "hardware-pi4-wm8960", "hardware-pi5-wm8960", "release-decision"):
             self.assertIn("OPEN  gate %s " % name, out)
+        for name in ("source-cleared", "firmware-terms", "trademark", "source-hosting", "vocoder-distribution"):
+            self.assertNotIn("OPEN  gate %s " % name, out)
+            self.assertIn("yes   gate %s " % name, out)
 
     def test_the_targets_are_those_of_targets_conf(self):
         with open(os.path.join(IMAGE, "targets.conf"), encoding="utf-8") as f:

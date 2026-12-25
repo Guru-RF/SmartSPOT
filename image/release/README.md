@@ -153,6 +153,7 @@ write, and only the release.
 
 ## Not decided here
 
-Whether any image may be handed out, and where, is not decided by any of
-this. The vocoder's patent status is not settled (`../VOCODER-NOTICE.md`), and
-the expiry of a patent is not taken as clearance.
+The five gates before an upload are decided in `DECISIONS.md` (2026-12-25).
+The four hardware gates and the decision to publish are not. The vocoder's
+patent status is not settled (`../VOCODER-NOTICE.md`), and the expiry of a
+patent is not taken as clearance.

@@ -6,10 +6,11 @@ hotspot: what it does and how you use it on the air is in the
 1.0.0: which one to take, how to check it, and where the rest is written
 down.
 
-**No image has been published yet.** A release is published only after every
-gate of [`image/release/gates.conf`](../image/release/gates.conf) has been
-cleared, and all of them are still open. Until then you can build an image
-yourself: [image/README.md](../image/README.md#building).
+**No image has been published yet.** The five gates that allow an upload are
+cleared in [`image/release/DECISIONS.md`](../image/release/DECISIONS.md). A
+Release still waits on the four hardware gates and the decision to publish
+([`image/release/gates.conf`](../image/release/gates.conf)). Until then you
+can build an image yourself: [image/README.md](../image/README.md#building).
 
 ## Which image
 
