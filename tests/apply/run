@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# The whole hotspot in a container while a change of its links is saved: test_rig.py,
+# under a real systemd, with a pretended radio and sound card (fakehw.c) and reflector
+# (reflector.py). Nothing of this machine and no network but the container's own.
+#
+#   tests/apply/run                 everything, each class in a container of its own at the same time: ten minutes
+#   tests/apply/run When Once.test_what_is_no_saved_change_applies_nothing     only these
+#
+#   SMARTSPOT_BUILDER=image   a container that can build the daemon: gcc, make and the
+#                             packages the Makefile asks for, Debian 13 as the other one
+#   SMARTSPOT_TESTS=image     the tests container of image/tests/run (default: the one it made)
+#   OUT=/some/dir             the build, the logs and the journals (default: build/tests-apply-rig)
+#   RIG_TEST=/src/...         another file of tests on the same unit (tests/power/run)
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+SRC=$(dirname "$(dirname "$HERE")")
+OUT=${OUT:-$SRC/build/tests-apply-rig}
+BUILDER=${SMARTSPOT_BUILDER:?name a container that can build the daemon (see the head of this file)}
+TESTS=${SMARTSPOT_TESTS:-$(podman images -q --filter reference=localhost/smartspot-image-tests | head -n 1)}
+[ -n "$TESTS" ] || { echo "run: no tests container; image/tests/run makes it" >&2; exit 1; }
+mkdir -p "$OUT"
+
+podman run --rm --network none --security-opt label=disable --tmpfs /tmp:rw,mode=1777,exec \
+    -v "$SRC:/src:ro" -v "$OUT:/rig" "$BUILDER" sh -euc '
+        lib=/usr/lib/$(gcc -print-multiarch)
+        mkdir -p /rig/static /tmp/b
+        cp "$lib/libopus.a" "$lib/libgsm.a" /rig/static/
+        gcc -std=c11 -Wall -Wextra -Wpedantic -O1 -g -fPIC -shared -Wl,-soname,libfakehw.so -o /rig/libfakehw.so /src/tests/apply/fakehw.c -lpthread -lm
+        cp -a /src/src /src/tools /src/Makefile /tmp/b/
+        find /tmp/b -name "*.o" -delete
+        make -C /tmp/b test-app VOCODER_BACKEND=none    # tools/ah-test.c with the real libraries: that it can be built, it is for a real board
+        make -C /tmp/b -j"$(nproc)" smartspotd VOCODER_BACKEND=none VERSION=rig PKG_CONFIG=/src/tests/apply/fake-pkg-config
+        install -m 755 /tmp/b/smartspotd /rig/smartspotd' >"$OUT/build.log" 2>&1 || { tail -n 30 "$OUT/build.log"; exit 1; }
+
+rig() {     # rig LOG TESTS...   in a container of their own
+    local log=$OUT/$1.log name=smartspot-rig-$$-$1 rc=0
+    shift
+    podman run -d --rm --name "$name" --network none --systemd=always --security-opt label=disable \
+        --cap-add NET_ADMIN,NET_RAW,SYS_ADMIN,SYS_NICE --sysctl net.ipv4.ip_forward=1 \
+        -v "$SRC:/src:ro" -v "$OUT:/rig:ro" --entrypoint /lib/systemd/systemd "$TESTS" >/dev/null
+    for _ in $(seq 50); do
+        podman exec "$name" systemctl is-system-running 2>/dev/null | grep -Eq "running|degraded" && break
+        sleep 0.2
+    done
+    podman exec "$name" python3 -I -B "${RIG_TEST:-/src/tests/apply/test_rig.py}" "$@" >"$log" 2>&1 || rc=1
+    podman exec "$name" journalctl -b --no-pager -o short-monotonic >"$log.journal" 2>&1 || true
+    podman stop -t 3 "$name" >/dev/null 2>&1 || true
+    return $rc
+}
+
+status=0
+if [ $# -gt 0 ]; then
+    rig some "$@" || status=1
+    logs=(some)
+else
+    logs=(Once When Asked Not Back Radio Tones Band AutoBand Monitors Buttons Meters Together Parrot)
+    pids=()
+    for c in "${logs[@]}"; do rig "$c" "$c" & pids+=($!); done
+    for p in "${pids[@]}"; do wait "$p" || status=1; done
+fi
+for c in "${logs[@]}"; do grep -Ev "ResourceWarning|^$" "$OUT/$c.log"; done
+[ $status = 0 ] && echo "run: all passed" || echo "run: SOMETHING FAILED (logs: $OUT)"
+exit $status

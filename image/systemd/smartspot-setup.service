@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+[Unit]
+Description=SmartSPOT onboarding: the normal network first, a setup network when there is none
+Documentation=file:///usr/share/doc/smartspot/README.md
+After=NetworkManager.service smartspot-provision.service
+Wants=NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/lib/smartspot-setup/bin/smartspot-setupd
+Restart=always
+RestartSec=5
+# /run/smartspot-setup: the socket the setup pages ask through, and what the
+# setup network's own services read. /var/lib/smartspot-setup: this unit's
+# setup secret and what it knows about its Wi-Fi networks, for root only.
+RuntimeDirectory=smartspot-setup
+RuntimeDirectoryMode=0755
+StateDirectory=smartspot-setup
+StateDirectoryMode=0700
+# It is root, and has to be: NetworkManager's key files, the SSH keys of the
+# login user, the packet filter. What it has no business with is closed.
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

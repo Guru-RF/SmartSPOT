@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# SmartSPOT image: the tests.
+#
+#   image/tests/run            every suite, in containers that have no network
+#   image/tests/run --quick    only the suites that start nothing, here (seconds)
+#   image/tests/run --mutate   break the code on purpose, one line at a time: a test must notice
+#   image/tests/run --lint     shellcheck on the shell scripts (bash, and the TI set-up's POSIX sh), and no grep -q
+#                              at the end of a pipe in them (with pipefail its writer can die of SIGPIPE, now and then)
+#
+# Nothing here touches the machine: the suites that start programs or open
+# sockets run in a rootless podman container started with --network none (its
+# only interface is its own loopback), and they refuse to run anywhere else.
+# The suites that need to be root (real NetworkManager, nftables, dnsmasq on
+# interfaces made for the test) are root in that container only.
+#
+#   SMARTSPOT_TESTS=image      the tests container (default: built from builder/Containerfile)
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+IMAGE_DIR=$(dirname "$HERE")
+SRC=$(dirname "$IMAGE_DIR")
+# shellcheck source=../pins.conf
+. "$IMAGE_DIR/pins.conf"
+QUICK=(test_matrix test_units test_harness test_payload test_lanctl test_hdmiview test_bootline test_audiogate test_compliance test_gates test_autoband)
+USER_SUITES=(test_harness test_units test_matrix test_payload test_lanctl test_cli test_portal test_lan test_dash test_links test_lookup test_apply test_radio test_defaults test_buttons test_retire test_power test_netinfo test_tailscale test_firstoff test_unitname test_hdmiview test_bootline test_hdmi test_audiogate test_compliance test_gates test_verifybuilt test_autoband)
+ROOT_SUITES=(test_system)
+status=0
+
+quick() {
+    local t
+    for t in "${QUICK[@]}"; do
+        printf '== %s (here)\n' "$t"
+        PYTHONDONTWRITEBYTECODE=1 python3 -I -B "$HERE/$t.py" 2>&1 | tail -n 3 || status=1
+    done
+}
+
+container() {
+    command -v podman >/dev/null || { echo "run: podman is not installed" >&2; exit 1; }
+    if [ -n "${SMARTSPOT_TESTS:-}" ]; then TESTS=$SMARTSPOT_TESTS; return; fi
+    local base tag
+    case $(uname -m) in aarch64 | arm64) base=$PIN_BUILDER_BASE_ARM64 ;; *) base=$PIN_BUILDER_BASE_AMD64 ;; esac
+    tag=$( { printf '%s\n' "$base"; cat "$IMAGE_DIR/builder/Containerfile"; } | sha256sum | cut -c1-12)
+    TESTS=localhost/smartspot-image-tests:$tag
+    podman image exists "$TESTS" ||
+        podman build --quiet --target tests --build-arg BASE="$base" -t "$TESTS" -f "$IMAGE_DIR/builder/Containerfile" "$IMAGE_DIR/builder" >/dev/null
+}
+
+as_user() {     # nobody in particular, on a read-only system
+    podman run --rm --network none --user 1000:1000 --security-opt label=disable --read-only --tmpfs /tmp:rw,mode=1777 \
+        -e TMPDIR=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$SRC:/src:ro" "$TESTS" "$@"
+}
+
+as_root() {     # root in the container only; interfaces and packet filter of the container only
+    podman run --rm --network none --cap-add NET_ADMIN,NET_RAW,SYS_ADMIN --security-opt label=disable \
+        --sysctl net.ipv4.ip_forward=1 --tmpfs /tmp:rw,mode=1777 -e TMPDIR=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
+        -v "$SRC:/src:ro" "$TESTS" "$@"
+}
+
+case ${1:-} in
+--quick) quick ;;
+--lint)
+    container
+    as_user sh -c 'cd /src/image && shellcheck -x -S warning -s bash build.sh customize.sh verify tests/run release/bundle release/verify-built \
+        release/plan-all release/runner-setup release/check-upload ../.github/scripts/program-tests &&
+        shellcheck -S warning -s sh audio/ti-audio && echo "shellcheck: nothing at warning level or above"' || status=1
+    # A grep -q that reads a pipe stops at the first match, and with pipefail a writer that is still writing dies of
+    # SIGPIPE (141), which becomes the status of the pipeline: a check that fails, or with `!` passes, by chance.
+    # Read a variable with <<<, a file with grep itself.
+    # The option may come after others (grep -E -q, grep -Fxq) or be spelled out; the workflows are checked as well.
+    as_user sh -c 'cd /src/image &&
+        ! grep -nE "[|][[:space:]]*grep([[:space:]]+-[A-Za-z]+)*[[:space:]]+(-[A-Za-z]*q[A-Za-z]*|--quiet|--silent)\b" build.sh customize.sh \
+            verify tests/run release/bundle release/verify-built release/plan-all release/runner-setup release/check-upload \
+            ../.github/scripts/program-tests ../.github/workflows/*.yml &&
+        echo "pipes: no grep -q at the end of a pipe"' || status=1
+    ;;
+--mutate)
+    container
+    as_user python3 -I -B /src/image/tests/mutate || status=1
+    as_root python3 -I -B /src/image/tests/mutate --system || status=1
+    ;;
+"")
+    container
+    as_user sh -c 'echo "in the container: uid $(id -u), interfaces: $(ls /sys/class/net | tr "\n" " ")"
+        rc=0; for t in "$@"; do printf "== %s\n" "$t"; python3 -I -B /src/image/tests/$t.py >/tmp/out 2>&1 || { rc=1; echo "FAILED: $t"; grep -v dbus-daemon /tmp/out | tail -n 40; }; tail -n 3 /tmp/out; done; exit $rc' sh "${USER_SUITES[@]}" || status=1
+    as_root sh -c 'echo "in the container: uid $(id -u), interfaces: $(ls /sys/class/net | tr "\n" " ")"
+        rc=0; for t in "$@"; do printf "== %s\n" "$t"; python3 -I -B /src/image/tests/$t.py >/tmp/out 2>&1 || { rc=1; echo "FAILED: $t"; grep -v dbus-daemon /tmp/out | tail -n 40; }; tail -n 3 /tmp/out; done; exit $rc' sh "${ROOT_SUITES[@]}" || status=1
+    ;;
+*) sed -n '4,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+[ $status = 0 ] && echo "run: all passed" || echo "run: SOMETHING FAILED"
+exit $status

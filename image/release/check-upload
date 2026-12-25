@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# An image as it was uploaded, checked again from its files alone, on another machine than the one that
+# built it (.github/workflows/images.yml, job "check"):
+#
+#   image/release/check-upload DIR
+#
+# DIR holds NAME.img.xz with its .sha256, manifest, package list, inventory, NAME.sources/, and the bundle
+# as volumes (volumes/NAME.bundle.partNN-of-MM.tar and volumes/NAME.bundle.SHA256SUMS). Checked: every
+# digest; the bundle unpacked from its volumes is complete (compliance.py check) and is the one of this
+# manifest; the image passes image/verify as its manifest says it was built (verify-built); and
+# image/release/eligible says yes for an artifact. Exit status 0 only when all of it holds.
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+die() { printf 'check-upload: %s\n' "$*" >&2; exit 1; }
+[ $# = 1 ] && [ -d "$1" ] || { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2; }
+dir=$(realpath "$1")
+mapfile -t imgs < <(cd "$dir" && ls -1 -- *.img.xz 2>/dev/null)
+[ "${#imgs[@]}" = 1 ] || die "$dir does not hold exactly one image"
+name=${imgs[0]%.img.xz}
+cd "$dir"
+sha256sum -c "$name.img.xz.sha256" || die "the image is not the one of its .sha256"
+grep -qx "$(cut -d' ' -f1 "$name.img.xz.sha256")  $name.img.xz" "$name.manifest.txt" || die "the manifest names another image"
+(cd "$name.sources" && sha256sum -c --quiet SHA256SUMS) || die "$name.sources/ is not as its SHA256SUMS says"
+(cd volumes && sha256sum -c "$name.bundle.SHA256SUMS") || die "the volumes of the bundle are not as listed"
+rm -rf unpacked && mkdir unpacked
+for v in volumes/"$name".bundle.part*-of-*.tar; do tar -C unpacked -xf "$v"; done
+[ -d "unpacked/$name.bundle" ] || die "the volumes do not hold $name.bundle"
+cmp -s "unpacked/$name.bundle/$name.manifest.txt" "$name.manifest.txt" || die "the bundle is not the one of this manifest"
+PYTHONDONTWRITEBYTECODE=1 python3 -I -B "$HERE/compliance.py" check --bundle "unpacked/$name.bundle" | tee check-again.txt
+"$HERE/verify-built" "$dir/$name.img.xz" | tee verify-again.txt
+PYTHONDONTWRITEBYTECODE=1 "$HERE/eligible" --for artifact --manifest "$name.manifest.txt" --verify verify-again.txt \
+    --bundle "unpacked/$name.bundle" | tee eligible-again.txt
+echo "check-upload: $name holds, checked again from its files"

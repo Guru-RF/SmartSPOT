@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-or-later - SmartSPOT image, see image/PROVENANCE.md
+#
+# The logo while the unit starts: the one the dashboard page shows, above the RF.Guru wordmark
+# (logo.png: image/plymouth/make-logo.py draws the badge from the page, compose-lockup.py sets it
+# above the wordmark), in the middle of the screen, on the dark of the unit's pages
+# (#0b0d10, which is also what the screen at the unit draws on afterwards: smartspot-hdmi.service).
+# Nothing moves and nothing is written: no bar, no messages, no question. A third of the shorter
+# side of the display, and never larger than it was drawn.
+
+Window.SetBackgroundTopColor(0.043, 0.051, 0.063);
+Window.SetBackgroundBottomColor(0.043, 0.051, 0.063);
+
+logo.image = Image("logo.png");
+logo.side = Math.Int(Math.Min(Window.GetWidth(), Window.GetHeight()) / 3);
+if (logo.side > logo.image.GetWidth()) {
+    logo.side = logo.image.GetWidth();
+}
+if (logo.side < 48) {
+    logo.side = 48;
+}
+logo.sprite = Sprite(logo.image.Scale(logo.side, logo.side));
+logo.sprite.SetX(Window.GetX() + Math.Int((Window.GetWidth() - logo.side) / 2));
+logo.sprite.SetY(Window.GetY() + Math.Int((Window.GetHeight() - logo.side) / 2));
+logo.sprite.SetZ(10);

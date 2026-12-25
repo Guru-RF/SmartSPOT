@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# How the screen at the unit (smartspot-hdmi.service) asks for the setup access to be written
+# into its place: it connects here, and one smartspot-hdmi-access@.service is started for it.
+# Only the user of the setup pages can. It says nothing that counts and gets one word back.
+[Unit]
+Description=SmartSPOT setup access for the screen at the unit (asked for through this socket)
+Documentation=file:///usr/share/doc/smartspot/README.md
+
+[Socket]
+ListenStream=/run/smartspot-hdmi-access.sock
+SocketUser=smartspot-setup
+SocketGroup=smartspot-setup
+SocketMode=0600
+Accept=yes
+MaxConnections=2
+
+[Install]
+WantedBy=sockets.target

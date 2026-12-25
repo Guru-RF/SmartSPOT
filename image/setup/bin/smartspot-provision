@@ -1,0 +1,26 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+"""smartspot-provision: settings left on the boot partition (smartspot-setup.txt).
+See smartspot_setup/provision.py. Run by smartspot-provision.service at the
+start, before the network; `smartspot-helper provision` does the same by hand."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))       # -I: nothing but the standard library and this
+sys.dont_write_bytecode = True
+
+from smartspot_setup import provision           # noqa: E402  pylint: disable=wrong-import-position
+from smartspot_setup.env import from_process    # noqa: E402  pylint: disable=wrong-import-position
+
+
+def log(text):
+    sys.stderr.write(text + "\n")
+
+
+try:
+    provision.run(from_process("smartspot-provision"), log)
+except Exception as e:                          # pylint: disable=broad-except
+    # Whatever is wrong with that file, the unit starts.
+    log("smartspot-provision: %s: %s" % (type(e).__name__, e))
+sys.exit(0)

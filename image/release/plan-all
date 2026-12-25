@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# The images of the release matrix as image/build.sh would make them, without building anything; and
+# the settings it has to refuse.
+#
+#   image/release/plan-all              the test builds (what a run of images.yml without "release" makes)
+#   image/release/plan-all --release    the release builds (on the commit of the tag v<VERSION>, clean)
+#
+# Prints one line per image (build.sh --plan) and one per refusal, and fails when an image is not named
+# as it has to be or a setting that must be refused is taken. Needs bash, git and the source; nothing
+# else, no network, no container.
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+IMAGE_DIR=$(dirname "$HERE")
+BUILD=$IMAGE_DIR/build.sh
+release=0
+case ${1:-} in
+"") ;;
+--release) release=1 ;;
+*) sed -n '4,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+version=$(sed -n '1{s/[[:space:]]//g;p}' "$HERE/VERSION")
+failed=0
+plan() { env -i PATH="$PATH" HOME="${HOME:-/nonexistent}" GIT_OPTIONAL_LOCKS=0 "$@" "$BUILD" --plan; }
+
+mapfile -t targets < <(awk '!/^#/ && NF >= 8 { print $1 }' "$IMAGE_DIR/targets.conf")
+[ "${#targets[@]}" -gt 0 ] || { echo "FAIL  image/targets.conf names no target"; exit 1; }
+# Version 1.0.0 is these four targets, each with the vocoder plugin, and no other image: a release without the
+# plugin is refused below. (A test build without it is still made when asked for; it is no part of the matrix.)
+[ "${targets[*]}" = "pi4-ti pi5-ti pi4-wm8960 pi5-wm8960" ] ||
+    { echo "FAIL  image/targets.conf names ${targets[*]}, not the four targets of 1.0.0"; failed=1; }
+vocoder=mbelib-neo kind=ambe
+# Each speaks with pico2wave (en-US), and has no Piper voice. A test build of images.yml asks for it
+# (SMARTSPOT_PICO=1); a release has it without being asked, which is what is planned here with --release.
+if [ "$release" = 1 ]; then pico=(); else pico=(SMARTSPOT_PICO=1); fi
+for target in "${targets[@]}"; do
+    if ! out=$(plan SMARTSPOT_TARGET="$target" SMARTSPOT_VOCODER="$vocoder" SMARTSPOT_RELEASE="$release" "${pico[@]}" 2>&1); then
+        printf 'FAIL  %s %s: build.sh refuses it: %s\n' "$target" "$kind" "$(printf '%s' "$out" | tr '\n' ' ')"
+        failed=1
+        continue
+    fi
+    name=$(printf '%s\n' "$out" | sed -n 's/^name=//p')
+    if [ "$release" = 1 ]; then want="smartspot-$version-$target-$kind"; else want="smartspot-TEST-*-$target-$kind"; fi
+    # shellcheck disable=SC2053  # $want is a pattern on purpose
+    if [[ $'\n'$out$'\n' != *$'\nvoice=none\npico=1\n'* ]]; then
+        printf 'FAIL  %s %s does not speak with pico2wave alone: %s\n' "$target" "$kind" "$(printf '%s' "$out" | tr '\n' ' ')"
+        failed=1
+    elif [[ $name == $want ]] && [[ $name != *-"$version"-"$target"-"$kind" || $release = 1 ]]; then
+        printf 'ok    %s\n' "$(printf '%s\n' "$out" | tr '\n' ' ')"
+    else
+        printf 'FAIL  %s %s is named %s, not %s\n' "$target" "$kind" "$name" "$want"
+        failed=1
+    fi
+done
+
+refuse() {      # a setting build.sh has to stop at, before anything is built
+    local why=$1
+    shift
+    if plan "$@" >/dev/null 2>&1; then
+        printf 'FAIL  taken, and must not be: %s (%s)\n' "$why" "$*"
+        failed=1
+    else
+        printf 'ok    refused: %s\n' "$why"
+    fi
+}
+refuse_saying() {    # the same, and refused for this reason: build.sh's words have to hold WORDS
+    local why=$1 words=$2 out
+    shift 2
+    if out=$(plan "$@" 2>&1); then
+        printf 'FAIL  taken, and must not be: %s (%s)\n' "$why" "$*"
+        failed=1
+    elif [[ $out == *"$words"* ]]; then
+        printf 'ok    refused: %s\n' "$why"
+    else
+        printf 'FAIL  refused, but not for this reason: %s (%s): %s\n' "$why" "$*" "$(printf '%s' "$out" | tr '\n' ' ')"
+        failed=1
+    fi
+}
+refuse_saying "a release image without the vocoder plugin" "there is no release image without it" \
+    SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=none SMARTSPOT_RELEASE=1
+refuse "the vocoder in the legacy image" SMARTSPOT_TARGET=legacy SMARTSPOT_VOCODER=mbelib-neo
+refuse "a target that is not in image/targets.conf" SMARTSPOT_TARGET=pi3-ti
+refuse "a vocoder that is not mbelib-neo" SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib
+refuse "a test build with the version of a release" SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VERSION="$version"
+refuse "an output ceiling below the 5th-generation board's level" SMARTSPOT_TARGET=pi5-ti SMARTSPOT_TI_OUTPUT_MAX=104
+refuse "a release of the legacy image" SMARTSPOT_TARGET=legacy SMARTSPOT_RELEASE=1
+# (with the plugin, so that each is refused for its own reason and not for the rule above)
+refuse "a release of another version" SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_RELEASE=1 SMARTSPOT_VERSION=0.9.9
+refuse "a release with a setting of its own" SMARTSPOT_TARGET=pi4-wm8960 SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_RELEASE=1 SMARTSPOT_GROW_MB=2048
+refuse "a release with a codec tree of its own" SMARTSPOT_TARGET=pi5-wm8960 SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_RELEASE=1 SMARTSPOT_MBELIB_NEO_DIR=/tmp
+refuse "a release of the dev profile" SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_RELEASE=1 SMARTSPOT_PROFILE=dev
+# The one voice (SMARTSPOT_VOICE=kristin, en_US-kristin-medium with Piper) is a TEST build's only, asked for by its owner:
+# never in a release, never beside pico2wave, never without its own files given, and no other voice.
+refuse_saying "a release with the voice" "has no voice" \
+    SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_RELEASE=1 SMARTSPOT_VOICE=kristin SMARTSPOT_VOICE_DIR=/nonexistent
+refuse_saying "the voice beside pico2wave" "no pico2wave beside it" \
+    SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_VOICE=kristin SMARTSPOT_VOICE_DIR=/nonexistent SMARTSPOT_PICO=1
+refuse_saying "the voice without its files" "needs SMARTSPOT_VOICE_DIR" SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_VOICE=kristin
+refuse "a voice that is not en_US-kristin-medium" SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_VOICE=lessac SMARTSPOT_VOICE_DIR=/nonexistent
+refuse "the files of a voice, with no voice asked for" SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_VOICE_DIR=/nonexistent
+if out=$(plan SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_VOICE=kristin SMARTSPOT_VOICE_DIR=/nonexistent 2>&1) &&
+    [[ $(sed -n 's/^name=//p' <<<"$out") == smartspot-TEST-*-pi4-ti-ambe ]] && [[ $'\n'$out$'\n' == *$'\nvoice=kristin\n'* ]]; then
+    printf 'ok    a TEST build with the voice: %s\n' "$(printf '%s\n' "$out" | tr '\n' ' ')"
+else
+    printf 'FAIL  a TEST build with the voice is not planned as one: %s\n' "$(printf '%s' "$out" | tr '\n' ' ')"
+    failed=1
+fi
+# pico2wave (SMARTSPOT_PICO=1, Debian non-free, en-US) is in every image of a release: one without it is refused.
+refuse_saying "a release without pico2wave" "a release without pico2wave is not made" \
+    SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_RELEASE=1 SMARTSPOT_PICO=0
+if out=$(plan SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_PICO=1 2>&1) &&
+    [[ $(sed -n 's/^name=//p' <<<"$out") == smartspot-TEST-*-pi4-ti-ambe ]] && [[ $'\n'$out$'\n' == *$'\nvoice=none\npico=1\n'* ]]; then
+    printf 'ok    a TEST build with pico2wave: %s\n' "$(printf '%s\n' "$out" | tr '\n' ' ')"
+else
+    printf 'FAIL  a TEST build with pico2wave is not planned as one: %s\n' "$(printf '%s' "$out" | tr '\n' ' ')"
+    failed=1
+fi
+if [ "$release" = 0 ]; then
+    if [ "$(GIT_OPTIONAL_LOCKS=0 git -C "$IMAGE_DIR" describe --exact-match --tags HEAD 2>/dev/null || true)" = "v$version" ] &&
+        [ -z "$(GIT_OPTIONAL_LOCKS=0 git -C "$IMAGE_DIR" status --porcelain --untracked-files=all 2>/dev/null)" ]; then
+        printf 'note  this is the clean commit of v%s: a release build is not refused here\n' "$version"
+    else
+        refuse "a release that is not the clean commit of the tag v$version" SMARTSPOT_TARGET=pi4-ti SMARTSPOT_VOCODER=mbelib-neo SMARTSPOT_RELEASE=1
+    fi
+fi
+[ $failed = 0 ] && echo "plan-all: as it has to be" || echo "plan-all: NOT as it has to be"
+exit $failed

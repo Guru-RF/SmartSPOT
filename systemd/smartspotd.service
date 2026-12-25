@@ -1,0 +1,45 @@
+[Unit]
+Description=SmartSPOT — standalone SvxReflector FM hotspot daemon
+Documentation=https://github.com/Guru-RF/SmartSPOT
+After=network-online.target sound.target time-sync.target
+Wants=network-online.target time-sync.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/smartspotd -c /etc/smartspotd/smartspotd.conf
+Restart=on-failure
+RestartSec=2
+
+# Run unprivileged. Create the user first and add it to the device groups:
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin smartspot
+#   sudo usermod -aG audio,gpio,dialout smartspot
+User=smartspot
+SupplementaryGroups=audio gpio dialout
+
+# The audio thread asks for SCHED_FIFO; allow it without running as root.
+LimitRTPRIO=20
+LimitMEMLOCK=infinity
+AmbientCapabilities=CAP_SYS_NICE
+
+# Hardening. Relax these first if device access is blocked during bring-up,
+# then re-tighten. StateDirectory/RuntimeDirectory are created automatically
+# (PKI store + control socket land in later phases).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=smartspotd
+RuntimeDirectory=smartspotd
+ReadWritePaths=/etc/smartspotd
+DeviceAllow=char-alsa rw
+DeviceAllow=char-gpiochip rw
+# /dev/serial0 is a symlink; allow the real UART nodes it can resolve to.
+DeviceAllow=/dev/ttyAMA0 rw
+DeviceAllow=/dev/ttyS0 rw
+DeviceAllow=/dev/serial0 rw
+# USB-serial AMBE vocoder stick (DVstick 30 / ThumbDV). The /dev/serial/by-id
+# path is a symlink to a ttyUSB node; allow the USB-serial char major (188).
+DeviceAllow=char-ttyUSB rw
+DeviceAllow=/dev/ttyUSB0 rw
+
+[Install]
+WantedBy=multi-user.target

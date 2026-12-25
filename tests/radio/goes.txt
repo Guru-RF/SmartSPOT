@@ -1,0 +1,88 @@
+# Where a link goes, in words: what a button of the dashboard is pinned to. The hotspot program says it of the links it runs
+# (config_link_dest() in src/config.c; test_select.c reads this file), the setup pages say it of the configuration (goes() in
+# image/setup/smartspot_setup/buttons.py; image/tests/test_buttons.py reads it), and the two are compared letter by letter.
+#
+# "> token = words", as many as you like, and then the configuration they are about. Words that are empty: the link is not set up.
+
+> svxlink = be.svx.link
+> svxlink2 =
+> brandmeister = BrandMeister
+> allstar = AllStar
+> echolink = EchoLink
+> dstar = DCS011 dcs011.xreflector.net port 30051
+> dstar2 =
+> fusion = europelink.pa7lim.nl port 42000
+> fusion2 =
+[node]
+callsign = N0TEST
+
+> svxlink = be.svx.example
+> svxlink2 = uk.example port 5301
+> svxlink3 = late.example:5310, other.example port 5300
+> svxlink4 = 198.51.100.4 port 5300
+> svxlink10 = ten.example
+[reflector]
+domain = be.svx.example          # SRV lookup
+host = 198.51.100.1
+port = 5305
+[reflector2]
+host = uk.example ; a comment
+port = 5301
+[reflector3]
+host = late.example:5310, other.example
+[reflector4]
+domain =
+host = 198.51.100.4
+[reflector10]
+domain = ten.example
+
+> svxlink = only.example port 5300
+[reflector]
+domain =
+host = first.example
+host = only.example
+
+> dstar = DCS022 dcs022.example port 30051
+> dstar2 = DCS011 dcs012.example port 30052
+> dstar3 = three.example port 30051
+> fusion = ysf.example port 42013
+> fusion2 = two.example port 42000
+> fusion3 = three.example port 42000
+[dstar]
+dstar_host = dcs022.example
+dstar_reflector = DCS022
+[dstar2]
+host = dcs012.example
+port = 30052
+[dstar3]
+host = three.example
+reflector =
+[fusion]
+host = ysf.example
+port = 42013
+[ysf2]
+host = two.example
+[fusion3]
+host = three.example
+
+> brandmeister = BrandMeister
+[brandmeister]
+master_host = 2061.Master.BrandMeister.Network
+
+> brandmeister = BrandMeister
+[brandmeister]
+master_host = brandmeister.network
+master_port = 62032
+
+> brandmeister = notbrandmeister.network port 62031
+[brandmeister]
+master_host = notbrandmeister.network
+
+> brandmeister = brandmeister.network.example port 62032
+[brandmeister]
+master_host = brandmeister.network.example
+master_port = 62032
+
+> brandmeister = 198.51.100.7 port 62031
+[brandmeister]
+master_host = 198.51.100.7

@@ -1,0 +1,25 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+"""smartspot-ready: may the hotspot program start?
+
+The ExecCondition of smartspotd.service in the image. Exit status 0: there is
+a callsign, start. 1: there is none yet (the image comes with N0CALL), do not
+start, and do not count that as a failure: a unit that has not been set up
+does not transmit and does not start over and over. Runs as the daemon's own
+user; it only reads the daemon's configuration."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))       # -I: nothing but the standard library and this
+sys.dont_write_bytecode = True
+
+from smartspot_setup import nodeconf            # noqa: E402  pylint: disable=wrong-import-position
+from smartspot_setup.env import Env, test_root  # noqa: E402  pylint: disable=wrong-import-position
+
+# For the tests, as in env.py: somebody who is not root may point it at a directory made for them.
+if nodeconf.ready(Env(test_root("smartspot-ready"))):
+    sys.exit(0)
+sys.stderr.write("no callsign yet (N0CALL): the hotspot program is not started. "
+                 "Set one on the setup pages, or: sudo smartspot-helper callsign YOURCALL\n")
+sys.exit(1)

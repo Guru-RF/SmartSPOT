@@ -1,0 +1,26 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+"""smartspot-audio-gate: may the hotspot program start on this board, with this sound card?
+
+The second ExecCondition of smartspotd.service in an image made for one board and one sound card
+(smartspotd.service.d/20-audio.conf; what it looks at is in smartspot_setup/audiogate.py). Exit status 0:
+start. 1: do not start, and do not count that as a failure; the reason is in the unit's log. Runs as the
+daemon's own user and only reads."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))       # -I: nothing but the standard library and this
+sys.dont_write_bytecode = True
+
+from smartspot_setup import audiogate           # noqa: E402  pylint: disable=wrong-import-position
+from smartspot_setup.env import Env, test_root  # noqa: E402  pylint: disable=wrong-import-position
+
+# For the tests, as in env.py: somebody who is not root may point it at a directory made for them.
+root = test_root("smartspot-audio-gate")
+ok, why = audiogate.decide(Env(root), wait=0 if root else 15)
+if ok:
+    print("smartspot-audio-gate: " + why)
+    sys.exit(0)
+sys.stderr.write("smartspot-audio-gate: the hotspot program is not started: %s\n" % why)
+sys.exit(1)

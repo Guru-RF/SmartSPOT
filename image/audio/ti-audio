@@ -1,0 +1,186 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+# SmartSPOT image (targets pi4-ti, pi5-ti): the TI codec's signal route, once per boot, before the hotspot program.
+#
+#     ti-audio [--wait SECONDS]
+#
+# What it does, in this order, and nothing else:
+#   1. waits (20 s at most) for the sound card whose ALSA id is "audiosensepi". The card is
+#      always named by that id, never by a number.
+#      Then it waits for udev to finish with the new card (the system's ALSA rule).
+#   2. checks that the kernel's tlv320aic32x4 driver is bound to the codec at I2C 1-0018.
+#   3. sets the controls listed in PROFILE below: radio audio in on IN1_L to the left
+#      converter, the left converter out on line-out LOL, every other route off, no AGC.
+#   4. reads every one of them back and compares.
+#   5. records one second from the card (48 kHz, the only rate it has) and counts what came.
+#      The codec makes the I2S clocks itself: no codec, no samples.
+#   6. writes what it found to /run/smartspot-audio/status. smartspotd is only started
+#      when that says result=ok (smartspot-audio-gate).
+#
+# It does not touch GPIO, I2C, the hotspot program's configuration, PTT or the radio. It
+# plays nothing. It refuses to run while smartspotd is running (that program holds the
+# card then); at boot it runs before it.
+#
+# The same steps and the same PROFILE as the TI bench check this image's TI support was first
+# tried with (image/PROVENANCE.md); only the places of its files are the image's.
+set -u
+
+CARD_ID=audiosensepi
+CODEC_DEV=/sys/bus/i2c/devices/1-0018
+CODEC_DRIVER=tlv320aic32x4
+ASOUND=/proc/asound
+RUN=/run/smartspot-audio
+LIB=/usr/local/lib/smartspot-audio
+HARDWARE=/etc/smartspot-image/hardware
+CTL="hw:CARD=$CARD_ID"
+PCM="hw:CARD=$CARD_ID,DEV=0"
+RATE=48000
+WANT_BYTES=$((RATE * 4))          # one second, two channels, 16 bit
+WAIT=20
+
+# control name | value to set | what must be read back
+# Switches: on/off. Resistors: 0 = Off, 1 = 10 kOhm. Volumes: the control's own steps.
+#   PGA Level Volume   33  = 16.5 dB  (0.5 dB a step from 0 dB)
+#   ADC Level Volume   24  = 0 dB     (0.5 dB a step from -12 dB)
+#   PCM Playback Volume 104 = -11.5 dB (0.5 dB a step, 127 = 0 dB)
+#   LO Driver Gain Volume 6 = 0 dB    (1 dB a step from -6 dB)
+PROFILE='IN1_L to Left Mixer Positive Resistor|1
+CM_L to Left Mixer Negative Resistor|1
+CM_R to Right Mixer Negative Resistor|1
+IN1_L to Right Mixer Negative Resistor|0
+IN1_R to Left Mixer Positive Resistor|0
+IN1_R to Right Mixer Positive Resistor|0
+IN2_L to Left Mixer Positive Resistor|0
+IN2_L to Right Mixer Positive Resistor|0
+IN2_R to Left Mixer Negative Resistor|0
+IN2_R to Right Mixer Positive Resistor|0
+IN3_L to Left Mixer Positive Resistor|0
+IN3_L to Right Mixer Negative Resistor|0
+IN3_R to Left Mixer Negative Resistor|0
+IN3_R to Right Mixer Positive Resistor|0
+Mic PGA Switch|on,on
+PGA Level Volume|33,33
+ADC Level Volume|24,24
+ADCFGA Left Mute Switch|off
+ADCFGA Right Mute Switch|on
+AGC Left Switch|off
+AGC Right Switch|off
+HPL Output Mixer L_DAC Switch|off
+HPL Output Mixer IN1_L Switch|off
+HPR Output Mixer R_DAC Switch|off
+HPR Output Mixer IN1_R Switch|off
+HP DAC Playback Switch|off,off
+LOR Output Mixer R_DAC Switch|off
+LOL Output Mixer L_DAC Switch|on
+LO DAC Playback Switch|on,off
+LO Driver Gain Volume|6,6
+PCM Playback Volume|104,104
+Auto-mute Switch|0'
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --wait)
+        [ $# -ge 2 ] || { echo "ti-audio: --wait needs a number" >&2; exit 2; }
+        case "$2" in *[!0-9]* | "") echo "ti-audio: --wait needs a number" >&2; exit 2 ;; esac
+        WAIT=$2
+        shift 2
+        ;;
+    *) echo "ti-audio: unknown argument $1" >&2; exit 2 ;;
+    esac
+done
+
+say() { echo "ti-audio: $*"; }
+
+if systemctl is-active --quiet smartspotd.service; then
+    echo "ti-audio: smartspotd is running and holds the sound card; nothing done, nothing changed" >&2
+    exit 3
+fi
+
+mkdir -p "$RUN" || exit 1
+chmod 755 "$RUN"
+
+card_index=""
+target=unknown
+[ ! -r "$HARDWARE" ] || target=$(sed -n 's/^target=//p' "$HARDWARE" | head -n 1)
+
+finish() {      # result reason [more lines]
+    {
+        printf 'result=%s\n' "$1"
+        printf 'reason=%s\n' "$2"
+        printf 'card_id=%s\n' "$CARD_ID"
+        printf 'card_index=%s\n' "$card_index"
+        printf 'target=%s\n' "$target"
+        [ $# -lt 3 ] || printf '%s\n' "$3"
+    } >"$RUN/status.new"
+    chmod 644 "$RUN/status.new"
+    mv -f "$RUN/status.new" "$RUN/status"
+    if [ "$1" = ok ]; then
+        say "ok: $2"
+        exit 0
+    fi
+    echo "ti-audio: FAILED: $2 (smartspotd will not be started)" >&2
+    exit 1
+}
+
+find_card() {
+    for d in "$ASOUND"/card[0-9]*; do
+        [ -r "$d/id" ] || continue
+        if [ "$(cat "$d/id")" = "$CARD_ID" ]; then
+            card_index=${d##*/card}
+            return 0
+        fi
+    done
+    return 1
+}
+
+# ---- 1. the card, by its id ----
+i=0
+until find_card; do
+    [ "$i" -lt "$WAIT" ] || finish failed "no sound card with the id $CARD_ID after $WAIT s"
+    sleep 1
+    i=$((i + 1))
+done
+case "$card_index" in *[!0-9]* | "") finish failed "the card's number could not be read" ;; esac
+say "sound card $CARD_ID is card $card_index"
+# The system's own ALSA rule may restore or initialise the card's mixer when the card
+# appears. Let that finish first, so that it cannot change a control after it was set here.
+timeout 15 udevadm settle --timeout=10 >/dev/null 2>&1 || true
+
+# ---- 2. the driver on the codec ----
+drv=""
+[ ! -L "$CODEC_DEV/driver" ] || drv=$(basename "$(readlink "$CODEC_DEV/driver")")
+[ "$drv" = "$CODEC_DRIVER" ] || finish failed "the $CODEC_DRIVER driver is not bound to the codec at 1-0018"
+
+# ---- 3. the route ----
+bad=""
+n=0
+while IFS='|' read -r name value; do
+    [ -n "$name" ] || continue
+    n=$((n + 1))
+    timeout 5 amixer -D "$CTL" -q cset "name=$name" "$value" >/dev/null 2>&1 || bad="$bad [$name]"
+done <<EOF
+$PROFILE
+EOF
+[ -z "$bad" ] || finish failed "controls that could not be set:$bad"
+
+# ---- 4. read back ----
+bad=""
+while IFS='|' read -r name value; do
+    [ -n "$name" ] || continue
+    got=$(timeout 5 amixer -D "$CTL" cget "name=$name" 2>/dev/null | sed -n 's/^[[:space:]]*:[[:space:]]*values=//p' | head -n 1)
+    [ "$got" = "$value" ] || bad="$bad [$name]"
+done <<EOF
+$PROFILE
+EOF
+[ -z "$bad" ] || finish failed "controls that do not read back as set:$bad"
+say "$n controls set and read back: in on IN1_L, out on LOL, the rest off"
+
+# ---- 5. one second from the card ----
+level=$(timeout 8 arecord -q -D "$PCM" -f S16_LE -c 2 -r "$RATE" -d 1 -t raw - 2>/dev/null |
+    python3 -I -B "$LIB/ti-level.py" 2>/dev/null)
+bytes=$(printf '%s\n' "$level" | sed -n 's/^capture_bytes=//p')
+case "$bytes" in *[!0-9]* | "") bytes=0 ;; esac
+[ "$bytes" -ge "$WANT_BYTES" ] ||
+    finish failed "one second of capture gave $bytes bytes, not $WANT_BYTES: the codec does not deliver audio"
+
+finish ok "card $card_index ($CARD_ID), driver bound, $n controls set, capture runs" "$level"

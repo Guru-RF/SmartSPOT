@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# Started by smartspot-setup.service and kept up by it for as long as it runs; never
+# enabled by itself. The setup pages on the normal network (a cable, a Wi-Fi network the unit has
+# joined), behind the setup code of this unit: a user that owns nothing, in a sandbox, listening on
+# the private addresses named in /run/smartspot-setup/lan.conf and nowhere else. Plain HTTP.
+# It also is the one way to the dashboard: its three files (read from /usr/local/share), and its
+# WebSocket, passed on to the hotspot program's control port on 127.0.0.1 for who is signed in.
+[Unit]
+Description=SmartSPOT setup pages and dashboard on the normal network (port 80, behind the setup code)
+Documentation=file:///usr/share/doc/smartspot/README.md
+BindsTo=smartspot-setup.service
+After=smartspot-setup.service
+ConditionPathExists=/run/smartspot-setup/lan.conf
+
+[Service]
+Type=simple
+User=smartspot-setup
+Group=smartspot-setup
+ExecStart=/usr/local/lib/smartspot-setup/bin/smartspot-portal --lan
+Restart=always
+RestartSec=2
+UMask=0077
+# Port 80, and nothing else that root can do.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+InaccessiblePaths=-/boot -/etc/smartspotd -/etc/NetworkManager/system-connections -/var/lib/smartspot-setup

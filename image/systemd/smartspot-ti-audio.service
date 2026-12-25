@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+# SmartSPOT image (targets pi4-ti, pi5-ti): once per boot, before the hotspot program: find the TI sound card
+# by its ALSA id, set its signal route, read it back, check that capture runs.
+# The result is in /run/smartspot-audio/status; smartspotd starts only when it is "ok" (smartspot-audio-gate).
+# Nothing here is ordered before, or needed by, the setup pages or the network.
+[Unit]
+Description=SmartSPOT: TI codec route and check before the hotspot program
+Documentation=file:///usr/share/doc/smartspot/README.md
+After=systemd-modules-load.service systemd-udev-settle.service sound.target alsa-restore.service alsa-state.service
+Before=smartspotd.service
+ConditionPathExists=/etc/smartspot-image/hardware
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=90
+ExecStart=/usr/local/lib/smartspot-audio/ti-audio
+
+[Install]
+WantedBy=multi-user.target

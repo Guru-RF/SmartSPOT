@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=SmartSPOT
+Description=The SmartSPOT logo of the dashboard, in the middle of the dark of its pages, while the unit starts
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/smartspot
+ScriptFile=/usr/share/plymouth/themes/smartspot/smartspot.script

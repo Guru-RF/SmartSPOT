@@ -1,0 +1,25 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+"""smartspot-hostname: a name of this unit's own at its first start (smartspot_setup/unitname.py). Run by
+smartspot-hostname.service, before the network; it does nothing once the unit has its name."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))       # -I: nothing but the standard library and this
+sys.dont_write_bytecode = True
+
+from smartspot_setup import unitname            # noqa: E402  pylint: disable=wrong-import-position
+from smartspot_setup.env import from_process    # noqa: E402  pylint: disable=wrong-import-position
+
+
+def log(text):
+    sys.stderr.write("smartspot-hostname: " + text + "\n")
+
+
+try:
+    unitname.first_start(from_process("smartspot-hostname"), log=log)
+except Exception as e:                          # pylint: disable=broad-except
+    # Whatever went wrong, the unit starts, with the name it has (smartspot), and this is tried again at the next start.
+    log("%s: %s" % (type(e).__name__, e))
+sys.exit(0)

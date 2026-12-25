@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# SmartSPOT's own build and tests (make, make test, make test-web), with the vocoder plugin or without, on the
+# Debian the images are built with (image/pins.conf, PIN_BUILDER_BASE_*: Debian 13, libgpiod 2 as on the images'
+# Raspberry Pi OS; Ubuntu 24.04 has libgpiod 1.6, which smartspotd does not build with), in a rootless container,
+# as an unprivileged user, on a copy of this tree. .github/workflows/ci.yml runs it; it runs the same anywhere
+# with podman and curl.
+#
+#   .github/scripts/program-tests mbelib-neo|none
+#
+# mbelib-neo: the default build (make), and make test with the plugin's two trees, which runs the real codec's tests
+# too. none: make VOCODER_BACKEND=none (the build without it), and make test without the trees; make test is never
+# given VOCODER_BACKEND, as one of its checks is what a plain make builds.
+#
+# Network: deb.debian.org for the build's packages; for mbelib-neo, codeload.github.com for the plugin's two
+# source trees, each archive checked against its sha256 in image/pins.conf, and every file of them against the
+# plugin's own lists (contrib/vocoder-plugins/mbelib-neo/Makefile).
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+src=$(cd "$here/../.." && pwd)
+vocoder=${1:-}
+case $vocoder in
+mbelib-neo | none) ;;
+*) sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+# shellcheck source=../../image/pins.conf
+. "$src/image/pins.conf"
+case $(uname -m) in aarch64 | arm64) base=$PIN_BUILDER_BASE_ARM64 ;; *) base=$PIN_BUILDER_BASE_AMD64 ;; esac
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/vocoder"
+if [ "$vocoder" = mbelib-neo ]; then
+    fetch() {    # repository commit sha256 name
+        curl -fsSL --retry 3 --proto '=https' -o "$work/$4.tar.gz" "https://codeload.github.com/${1#https://github.com/}/tar.gz/$2"
+        echo "$3  $work/$4.tar.gz" | sha256sum --check --strict
+        mkdir -p "$work/vocoder/$4"
+        tar -xzf "$work/$4.tar.gz" -C "$work/vocoder/$4" --strip-components=1
+    }
+    fetch "$PIN_MBELIB_NEO_REPO" "$PIN_MBELIB_NEO_COMMIT" "$PIN_MBELIB_NEO_ARCHIVE_SHA256" mbelib-neo
+    fetch "$PIN_PFFFT_NEO_REPO" "$PIN_PFFFT_NEO_COMMIT" "$PIN_PFFFT_NEO_ARCHIVE_SHA256" pffft-neo
+fi
+# shellcheck disable=SC2016  # the script below is expanded in the container
+podman run --rm --security-opt label=disable -v "$src:/src:ro" -v "$work/vocoder:/vocoder:ro" -e VOCODER="$vocoder" \
+    "$base" bash -euo pipefail -c '
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq --no-install-recommends build-essential pkg-config libasound2-dev libopus-dev libgpiod-dev \
+    libssl-dev libgsm1-dev nodejs >/dev/null
+echo "program-tests: $(. /etc/os-release && echo "$PRETTY_NAME"), gcc $(gcc -dumpversion), libgpiod $(pkg-config --modversion libgpiod), node $(node --version)"
+useradd -m builder
+mkdir /home/builder/src
+tar -C /src --exclude=./.git --exclude=./image/work --exclude=./image/out -cf - . | tar -C /home/builder/src -xf -
+cp -a /vocoder /home/builder/vocoder
+chown -R builder: /home/builder
+cd /home/builder/src
+trees=()
+if [ "$VOCODER" = mbelib-neo ]; then
+    trees=(MBELIB_NEO_DIR=/home/builder/vocoder/mbelib-neo PFFFT_DIR=/home/builder/vocoder/pffft-neo)
+    build=("${trees[@]}")
+else
+    build=(VOCODER_BACKEND=none)
+fi
+as() { runuser -u builder -- env HOME=/home/builder "$@"; }
+echo "== make ${build[*]}"
+as make -j"$(nproc)" "${build[@]}"
+echo "== make test ${trees[*]}"
+as make test "${trees[@]}"
+echo "== make test-web"
+as make test-web
+echo "program-tests: make, make test and make test-web passed (vocoder $VOCODER)"
+'

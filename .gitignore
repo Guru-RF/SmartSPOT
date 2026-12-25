@@ -1,0 +1,20 @@
+# Build artifacts
+*.o
+*.d
+/smartspotd
+/ah-test
+/build/
+/contrib/vocoder-plugins/*/build/
+*.so
+
+# Editor / OS cruft
+.DS_Store
+*.swp
+
+# Runtime / local config (never commit a real config with a callsign/keys)
+/config/smartspotd.conf
+*.key
+*.csr
+*.crt
+*.p12
+/tests/ysf/ysf_golden_test

@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# One request of smartspot-hdmi-access.socket: the setup access is written into its four lines
+# on the screen at the unit (hdmiaccess.py), and this ends. It is root, because the setup
+# service's notes for a screen (/run/issue.d) are root's alone, and it can do nothing that root
+# can: no capability, no network, no device but the one console, written to and never read, and
+# that console is named here and nowhere else. The setup code is shown only on a unit that nobody
+# has set up yet; the answer on the socket never has it.
+[Unit]
+Description=SmartSPOT setup access, written to the screen at the unit (one request)
+Documentation=file:///usr/share/doc/smartspot/README.md
+CollectMode=inactive-or-failed
+
+[Service]
+Type=simple
+ExecStart=/usr/local/lib/smartspot-setup/bin/smartspot-hdmi-access /dev/tty7
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+RuntimeMaxSec=15
+TimeoutStopSec=5
+Nice=10
+LogLevelMax=notice
+User=root
+SupplementaryGroups=tty
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=/dev/tty7 w
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+InaccessiblePaths=-/etc/smartspotd -/etc/NetworkManager/system-connections -/var/lib/smartspot-setup

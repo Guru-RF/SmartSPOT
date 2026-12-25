@@ -1,0 +1,13 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+"""smartspot-bootline: see smartspot_setup/bootline.py."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))       # -I: nothing but the standard library and this
+sys.dont_write_bytecode = True
+
+from smartspot_setup.bootline import main           # noqa: E402  pylint: disable=wrong-import-position
+
+sys.exit(main())

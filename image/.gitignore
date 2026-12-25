@@ -1,0 +1,8 @@
+/work/
+/out/
+__pycache__/
+*.pyc
+
+# The root .gitignore ignores *.d (the compiler's dependency files). This one directory is a
+# systemd drop-in, and the image build installs the file in it.
+!/systemd/smartspotd.service.d/

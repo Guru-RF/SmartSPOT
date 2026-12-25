@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# SmartSPOT: look into a finished image and check what is really in it.
+#
+#   image/verify FILE.img.xz [--profile public|dev|bench] [--dev-keys FILE]
+#                            [--target legacy|pi4-ti|pi5-ti|pi4-wm8960|pi5-wm8960] [--vocoder none|mbelib-neo]
+#                            [--plugin-sha256 HEX] [--hostname per-unit|NAME] [--ti-output-max STEPS] [--voice none|kristin|pico]
+#
+# --target and --vocoder say what the image was built as (SMARTSPOT_TARGET,
+# SMARTSPOT_VOCODER; the "target:" and "vocoder" lines of its manifest), and the
+# image is checked to be exactly that: an image of another target, or with a
+# vocoder it was not asked for, fails. --vocoder mbelib-neo also wants
+# --plugin-sha256. --profile bench is the private bench image
+# (image/PRIVATE-BENCH.md): it is checked as the public one, and to hold
+# exactly the vocoder plugin with the digest given (the "vocoder plugin" line
+# of its manifest). Without --profile the same file is judged as an image for
+# everybody, and refused. --voice kristin is a TEST image built with
+# SMARTSPOT_VOICE=kristin ("speech:" in its manifest): Piper and the voice exactly
+# as pinned, and [audio] tts_cmd speaking with them. --voice pico is an image
+# built with SMARTSPOT_PICO=1, as every image of a release is, and a TEST image
+# that asked for it ("speech:" in its manifest): pico2wave with its
+# en-US data, and [audio] tts_cmd empty, so that smartspotd speaks with its own
+# command, pico2wave -l en-US. Without either, an image with Piper, pico2wave or
+# any voice model fails; with either, so does an image with any other voice.
+#
+# No root, no network: the image is opened read-only in the builder container
+# (podman, --network none), its root filesystem with fuse2fs and its firmware
+# partition with mtools. Checked: the digest next to the file, the partition
+# table, both filesystems, and everything image/checks/payload.py lists.
+# Exit status 0 only when every check holds.
+#
+#   SMARTSPOT_WORK=image/work     where the image is unpacked (about 5 GB, removed afterwards)
+#   SMARTSPOT_BUILDER=            a builder container image (default: the one build.sh uses)
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+SRC=$(dirname "$HERE")
+# shellcheck source=pins.conf
+. "$HERE/pins.conf"
+die() { printf 'verify: %s\n' "$*" >&2; exit 1; }
+
+if [ "${SMARTSPOT_IN_CONTAINER:-}" != 1 ]; then
+    [ $# -ge 1 ] || { sed -n '5,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2; }
+    img=$1; shift
+    profile=public keys="" plugin="" hostname=per-unit tomax="" target=legacy vocoder=none voice=none    # per-unit: built without SMARTSPOT_HOSTNAME (unitname.py)
+    while [ $# -gt 0 ]; do
+        case $1 in
+        --profile) profile=${2:-}; shift 2 ;;
+        --dev-keys) keys=${2:-}; shift 2 ;;
+        --plugin-sha256) plugin=${2:-}; shift 2 ;;
+        --hostname) hostname=${2:-}; shift 2 ;;
+        --ti-output-max) tomax=${2:-}; shift 2 ;;    # as SMARTSPOT_TI_OUTPUT_MAX was at the build ("settings:" in the manifest)
+        --target) target=${2:-}; shift 2 ;;
+        --vocoder) vocoder=${2:-}; shift 2 ;;
+        --voice) voice=${2:-}; shift 2 ;;    # SMARTSPOT_VOICE=kristin or SMARTSPOT_PICO=1 at the build ("speech:" in the manifest)
+        *) die "what is '$1'?" ;;
+        esac
+    done
+    [ -f "$img" ] || die "$img is not a file"
+    case $profile in public | dev | bench) ;; *) die "--profile is public, dev or bench" ;; esac
+    [[ $plugin =~ ^[0-9a-f]{64}$|^$ ]] || die "--plugin-sha256 is 64 hex digits"
+    [[ $target =~ ^[a-z0-9-]+$ ]] || die "--target is legacy or a target of image/targets.conf"
+    case $vocoder in none | mbelib-neo) ;; *) die "--vocoder is none or mbelib-neo" ;; esac
+    case $voice in none | kristin | pico) ;; *) die "--voice is none, kristin or pico" ;; esac
+    command -v podman >/dev/null || die "podman is not installed"
+    case $(uname -m) in aarch64 | arm64) base=$PIN_BUILDER_BASE_ARM64 ;; *) base=$PIN_BUILDER_BASE_AMD64 ;; esac
+    builder=${SMARTSPOT_BUILDER:-localhost/smartspot-image-builder:$( { printf '%s\n' "$base"; cat "$HERE/builder/Containerfile"; } | sha256sum | cut -c1-12)}
+    podman image exists "$builder" || die "the builder container $builder is not here (image/build.sh makes it)"
+    work=${SMARTSPOT_WORK:-$HERE/work}/verify
+    mkdir -p "$work"
+    img=$(realpath "$img")
+    mounts=(-v "$SRC:/src:ro" -v "$work:/work" -v "$(dirname "$img"):/in:ro")
+    [ -z "$keys" ] || mounts+=(-v "$(realpath "$keys"):/keys:ro")
+    exec podman run --rm --network none --device /dev/fuse --cap-add SYS_ADMIN --security-opt label=disable \
+        "${mounts[@]}" -e SMARTSPOT_IN_CONTAINER=1 -e V_IMG="/in/$(basename "$img")" -e V_PROFILE="$profile" \
+        -e V_KEYS="${keys:+/keys}" -e V_PLUGIN="$plugin" -e V_HOSTNAME="$hostname" -e V_TI_OUTPUT_MAX="$tomax" \
+        -e V_TARGET="$target" -e V_VOCODER="$vocoder" -e V_VOICE="$voice" "$builder" /src/image/verify
+fi
+
+# ---- in the container ------------------------------------------------------------------------------
+W=/work; failed=0
+ok() { printf 'ok    %s\n' "$*"; }
+bad() { printf 'FAIL  %s\n' "$*"; failed=$((failed + 1)); }
+cleanup() {
+    if mountpoint -q $W/mnt 2>/dev/null; then umount $W/mnt 2>/dev/null || umount -l $W/mnt 2>/dev/null || true; fi
+    n=0; while pgrep -x fuse2fs >/dev/null 2>&1 && [ $n -lt 100 ]; do sleep 0.2; n=$((n + 1)); done
+    rm -rf "${W:?}/disk.img" "${W:?}/p1.fat" "${W:?}/root.ext4" "${W:?}/fw" "${W:?}/mnt"
+}
+trap cleanup EXIT
+cleanup; mkdir -p $W/mnt $W/fw
+[ "$(ls /sys/class/net | tr '\n' ' ')" = "lo " ] || die "this container has a network"
+
+printf 'image: %s\n\n' "$(basename "$V_IMG")"
+if [ -f "$V_IMG.sha256" ]; then
+    want=$(cut -d' ' -f1 "$V_IMG.sha256"); have=$(sha256sum "$V_IMG" | cut -d' ' -f1)
+    if [ "$want" = "$have" ]; then ok "the file has the digest written next to it ($have)"; else bad "the digest next to the file is another one"; fi
+else
+    bad "no .sha256 next to the file"
+fi
+xz -t "$V_IMG" && ok "the xz file is whole" || bad "the xz file is damaged"
+xz -dc "$V_IMG" >$W/disk.img
+printf '      unpacked: %s bytes, sha256 %s\n' "$(stat -c %s $W/disk.img)" "$(sha256sum $W/disk.img | cut -d' ' -f1)"
+
+dump=$(sfdisk -d $W/disk.img)
+diskid=$(printf '%s\n' "$dump" | sed -n 's/^label-id: *0x//p')
+mapfile -t parts < <(printf '%s\n' "$dump" | grep -E '^[^ ]+[0-9] *: *start=')
+field() { printf '%s\n' "$1" | sed -n "s/.*[ ,]$2= *\([0-9a-fx]*\).*/\1/p"; }
+if [ "${#parts[@]}" = 2 ] && [ "$(field "${parts[0]}" type)" = c ] && [ "$(field "${parts[1]}" type)" = 83 ] &&
+    grep -qx 'label: dos' <<<"$dump"; then
+    ok "partition table: MBR, a FAT and a Linux partition (disk identifier 0x$diskid)"
+else
+    bad "partition table is not MBR with a FAT and a Linux partition"; printf '%s\n' "$dump"; exit 1
+fi
+[ "0x$diskid" = "$PIN_BASE_DISK_ID" ] && ok "disk identifier as the base image's (cmdline.txt and fstab name it)" ||
+    bad "disk identifier 0x$diskid is not the pinned $PIN_BASE_DISK_ID"
+s1=$(field "${parts[0]}" start); z1=$(field "${parts[0]}" size); s2=$(field "${parts[1]}" start); z2=$(field "${parts[1]}" size)
+[ $(((s2 + z2) * 512)) = "$(stat -c %s $W/disk.img)" ] && ok "the root partition ends where the image ends" ||
+    bad "the root partition does not end where the image ends"
+dd if=$W/disk.img of=$W/p1.fat bs=1M iflag=skip_bytes,count_bytes skip=$((s1 * 512)) count=$((z1 * 512)) status=none
+dd if=$W/disk.img of=$W/root.ext4 bs=1M iflag=skip_bytes,count_bytes skip=$((s2 * 512)) count=$((z2 * 512)) conv=sparse status=none
+rm -f $W/disk.img
+e2fsck -fn $W/root.ext4 >/dev/null 2>&1 && ok "root filesystem: clean (e2fsck -fn)" || bad "root filesystem: e2fsck finds faults"
+[ "$(dumpe2fs -h $W/root.ext4 2>/dev/null | sed -n 's/^Block count: *//p')" = $((z2 * 512 / 4096)) ] &&
+    ok "root filesystem fills its partition" || bad "root filesystem does not fill its partition"
+fsck.fat -n $W/p1.fat >/dev/null 2>&1 && ok "firmware filesystem: clean (fsck.fat -n)" || bad "firmware filesystem: fsck.fat finds faults"
+[ "$(dd if=$W/p1.fat bs=1 skip=71 count=6 status=none)" = bootfs ] && ok "firmware filesystem is labelled bootfs" || bad "firmware filesystem is not labelled bootfs"
+
+mcopy -s -p -m -Q -i $W/p1.fat '::*' $W/fw/ || die "the firmware partition cannot be read"
+fuse2fs -o ro,allow_other $W/root.ext4 $W/mnt >/dev/null || die "fuse2fs cannot open the root filesystem"
+mountpoint -q $W/mnt || die "the root filesystem is not mounted"
+echo
+set +e
+python3 -I -B /src/image/checks/payload.py --root $W/mnt --firmware $W/fw --profile "$V_PROFILE" --diskid "$diskid" \
+    --hostname "${V_HOSTNAME:-per-unit}" --ti-output-max "${V_TI_OUTPUT_MAX:-}" --source /src ${V_KEYS:+--dev-keys "$V_KEYS"} ${V_PLUGIN:+--plugin-sha256 "$V_PLUGIN"} \
+    --target "${V_TARGET:-legacy}" --vocoder "${V_VOCODER:-none}" --voice "${V_VOICE:-none}"
+rc=$?
+set -e
+[ $rc = 0 ] || failed=$((failed + 1))
+if [ $failed = 0 ]; then printf '\nverify: everything holds\n'; else printf '\nverify: NOT as it should be (%s)\n' "$failed"; fi
+[ $failed = 0 ]

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: GPL-2.0-only
+//
+// SmartSPOT image: the overlay of the TI TLV320AIC3204 audio codec of the 5th-generation SmartSPOT board
+// (image targets pi4-ti and pi5-ti, image/targets.conf).
+//
+// Derived from the Linux kernel's arch/arm/boot/dts/overlays/audiosense-pi-overlay.dts as Raspberry Pi
+// publishes it (https://github.com/raspberrypi/linux, branch rpi-6.18.y, commit
+// 7b0090ac2e6ef164e94320a1a8e1617f542510f7, file sha256
+// 055d830d36800f713ea06005571f9387cdc5ef9737255823f63e0ecb57d4ca80). That file carries no licence line of
+// its own; the kernel's licence applies (GPL-2.0). Compiled, it is the audiosense-pi.dtbo of the base image.
+// One thing differs from that file: the flag of the reset line.
+//
+//   kernel file:  reset-gpios = <&gpio 26 GPIO_ACTIVE_HIGH>;   (flag 0)
+//   this file:    reset-gpios = <&gpio 26 GPIO_ACTIVE_LOW>;    (flag 1)
+//
+// The codec's RESET# pin is active low. The 6.18 driver (sound/soc/codecs/tlv320aic32x4.c) asks for the line
+// "asserted", then sets it "de-asserted" before it talks to the codec. With the kernel file's flag
+// "de-asserted" is a low pin: the codec stays in reset and does not answer on I2C. With flag 1 the driver
+// pulls the pin low, lets it go high, waits 1 ms and then writes the codec's reset register.
+//
+// Wiring this file states: codec on I2C1 at 0x18, a 12 MHz oscillator as master clock, the codec supplies
+// the I2S clocks (the Pi is the clock consumer: &i2s_clk_consumer, on a Raspberry Pi 5 the second I2S
+// block of RP1, on a Raspberry Pi 4 the one I2S block), RESET# on GPIO 26.
+//
+// The image compiles it with its own dtc, without the C preprocessor, and the result has to be the file
+// pinned in image/pins.conf (PIN_TI_AIC3204_DTBO_SHA256):
+//     dtc -@ -I dts -O dtb -o smartspot-ti-aic3204.dtbo smartspot-ti-aic3204.dts
+
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2835";
+
+	fragment@0 {
+		target = <&i2s_clk_consumer>;
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	fragment@1 {
+		target-path = "/";
+		__overlay__ {
+			codec_reg_1v8: codec-reg-1v8 {
+				compatible = "regulator-fixed";
+				regulator-name = "tlv320aic3204_1v8";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-always-on;
+			};
+
+			/* the oscillator on the board */
+			codec_osc: codec_osc {
+				compatible = "fixed-clock";
+				#clock-cells = <0>;
+				clock-frequency = <12000000>;
+			};
+		};
+	};
+
+	fragment@3 {
+		target = <&i2c1>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "okay";
+
+			codec: tlv320aic32x4@18 {
+				#sound-dai-cells = <0>;
+				compatible = "ti,tlv320aic32x4";
+				reg = <0x18>;
+
+				clocks = <&codec_osc>;
+				clock-names = "mclk";
+
+				iov-supply = <&vdd_3v3_reg>;
+				ldoin-supply = <&vdd_3v3_reg>;
+
+				gpio-controller;
+				#gpio-cells = <2>;
+				reset-gpios = <&gpio 26 1>;	/* 1 = active low */
+
+				status = "okay";
+			};
+		};
+	};
+
+	fragment@4 {
+		target = <&sound>;
+		__overlay__ {
+			compatible = "as,audiosense-pi";
+			i2s-controller = <&i2s_clk_consumer>;
+			status = "okay";
+		};
+	};
+};

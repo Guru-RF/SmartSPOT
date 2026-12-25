@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# A monitor and a keyboard at the unit itself. One console of the kernel (tty7, which no login
+# prompt ever uses: logind starts those on tty1 to tty6) is given to a small program that draws
+# on it with characters: who and where this unit is while there is no dashboard, and the dashboard
+# when the hotspot program is ready. No browser and no graphics stack; the kernel finds the
+# display, also one that is plugged in or wakes up long after the unit has started. Without a
+# display it draws nothing and asks nobody anything.
+# It is the user of the setup pages, which owns nothing, in a sandbox: this one console and the
+# unit's own loopback, no other device and no network. It has no setup code and cannot get one
+# (smartspot-hdmi-access.socket writes that to the display where it may be shown). Its keys that
+# work the hotspot need no setup code, and are on only at this console, in front (hdmi.py).
+# The other consoles stay as they are: Alt+F1 to Alt+F6 lead to them, and Alt+F7 back here.
+[Unit]
+Description=SmartSPOT on a screen at the unit: setup information, and the dashboard when the hotspot is ready (tty7)
+Documentation=file:///usr/share/doc/smartspot/README.md
+ConditionPathExists=/dev/tty0
+After=systemd-vconsole-setup.service console-setup.service plymouth-start.service smartspot-hdmi-access.socket
+Wants=smartspot-hdmi-access.socket
+# The logo of the start stays until this screen has something to show (at most START_HOLD in
+# hdmi.py, and never longer than TimeoutStartSec): the splash is told to go after that.
+Before=plymouth-quit.service plymouth-quit-wait.service
+StartLimitIntervalSec=600
+StartLimitBurst=10
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=smartspot-setup
+Group=smartspot-setup
+ExecStart=/usr/local/lib/smartspot-setup/bin/smartspot-hdmi
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+TimeoutStartSec=30
+TimeoutStopSec=10
+WatchdogSec=60
+# Started again when it ends, ever more seldom: after 10 s at first, every 5 minutes in the end.
+Restart=always
+RestartSec=10
+RestartSteps=6
+RestartMaxDelaySec=300
+Nice=10
+TasksMax=32
+MemoryMax=128M
+# /run/smartspot-hdmi/status.json: what this program is doing, for who looks from elsewhere.
+RuntimeDirectory=smartspot-hdmi
+RuntimeDirectoryMode=0755
+UMask=0022
+# Nothing that root can do, one console, and the unit's own loopback (the hotspot program's
+# control port, as the setup pages reach it).
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=/dev/tty7 rw
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+InaccessiblePaths=-/boot -/etc/smartspotd -/etc/NetworkManager/system-connections -/var/lib/smartspot-setup -/run/issue.d
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,147 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+"""May this image leave the build? Fail-closed: only when every one of these holds.
+
+    image/release/eligible --for artifact|release --manifest NAME.manifest.txt --verify NAME.verify.txt
+                           --bundle NAME.bundle [--gates image/release/gates.conf] [--version-file image/release/VERSION]
+
+  - it is a release build (SMARTSPOT_RELEASE=1) of the version in image/release/VERSION, named as one;
+  - it has the vocoder plugin: every image of the release does (an -ambe image, its manifest saying so,
+    image/verify judging it with the plugin); there is no release image without it;
+  - it speaks with pico2wave (en-US) and has no Piper voice, as every image of the release (its manifest saying
+    so, image/verify judging it as such: --voice pico);
+  - image/verify said "everything holds" of it (the output given);
+  - its bundle is complete (compliance.py check, run here again) and belongs to this manifest;
+  - every gate of image/release/gates.conf for it is cleared: "--for artifact" the gates before it is
+    uploaded anywhere, "--for release" those and the ones before it is published.
+
+Prints one line per point. Exit status 0: eligible. 1: not (and why). 2: wrong use. Decides nothing
+itself and changes nothing: what is cleared is what a reviewed commit wrote into gates.conf.
+"""
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(1, os.path.join(os.path.dirname(HERE), "checks"))
+import compliance  # noqa: E402  pylint: disable=wrong-import-position
+import payload  # noqa: E402  pylint: disable=wrong-import-position  (payload.scope: the words image/verify ends with)
+
+CLEARED = re.compile(r"cleared:\d{4}-\d{2}-\d{2}:\S.*")
+
+
+def read_gates(text):
+    """[(gate, state, for, applies, what)] of gates.conf; ValueError on a line that is not one."""
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = line.split(None, 4)
+        if len(parts) < 5 or parts[2] not in ("artifact", "release") or not (parts[1] == "open" or CLEARED.fullmatch(parts[1])):
+            raise ValueError("gates.conf line %d is not 'gate state artifact|release applies what': %r" % (n, line))
+        out.append(tuple(parts))
+    return out
+
+
+def manifest_fields(text):
+    fields = {}
+    for line in text.splitlines():
+        m = re.match(r"^([a-z][a-z /-]*):\s+(.*)$", line)
+        if m and m.group(1) not in fields:
+            fields[m.group(1)] = m.group(2).strip()
+    return fields
+
+
+def judge(stage, manifest, verify, bundle, gates, version):
+    """[(ok, line)]."""
+    out = []
+    f = manifest_fields(manifest)
+    name = f.get("name", "")
+    m = re.fullmatch(r"smartspot-(\d+\.\d+\.\d+)-([a-z0-9]+-[a-z0-9]+)-ambe", name)
+    out.append((bool(m) and m.group(1) == version and f.get("build", "").startswith("release %s " % version),
+                "a release build of %s named as one: %s (%s)" % (version, name or "no name", f.get("build", "no build line"))))
+    # what the image is, from the end of its name: a test build too, which is never eligible but is shown what
+    # would be asked of it; and the manifest has to say the same target
+    tk = re.search(r"-([a-z0-9]+-[a-z0-9]+)-(ambe|nocodec)$", name)
+    target, kind = (tk.group(1), tk.group(2)) if tk else ("", "")
+    theirs_target = f.get("target", "").split(" ")[0]
+    out.append((kind == "ambe" and f.get("vocoder", "").startswith("software plugin"),
+                "the vocoder plugin is in it, as in every image of the release: %s (the manifest's vocoder: %s)" % (
+                    kind or "no kind", f.get("vocoder", "none")[:60])))
+    out.append((target in compliance_targets() and theirs_target == target,
+                "made for a target of image/targets.conf: %s (the manifest's target: %s)" % (target or "none", theirs_target or "none")))
+    out.append((f.get("speech", "").startswith("pico2wave (libttspico-utils, Debian non-free)"),
+                "it speaks with pico2wave, as every image of the release (the manifest's speech: %s)" % f.get("speech", "none")[:60]))
+    v = [l.strip() for l in verify.strip().splitlines()]
+    said = payload.scope("public", target, kind == "ambe", "pico")
+    out.append((bool(v) and bool(target) and v[0] == "image: %s.img.xz" % name and v[-1] == "verify: everything holds"
+                and any(l.endswith(" 0 failed " + said) for l in v),
+                "image/verify of this image, as %s: %s" % (said[1:-1] if target else "?", (v or ["no output"])[-1])))
+    if bundle and os.path.isdir(bundle):
+        lines, ok = compliance.check(bundle)
+        out.append((ok, "the bundle is complete (compliance.py check: %d points%s)" % (
+            len(lines), "" if ok else "; " + "; ".join(l[6:] for l in lines if l.startswith("FAIL"))[:600])))
+        theirs = [n for n in os.listdir(bundle) if n.endswith(".manifest.txt")]
+        same = False
+        if len(theirs) == 1:
+            with open(os.path.join(bundle, theirs[0]), encoding="utf-8") as fh:
+                same = fh.read() == manifest
+        out.append((same, "the bundle is the one of this manifest"))
+    else:
+        out.append((False, "no bundle"))
+    for gate, state, when, applies, what in gates:
+        if when == "release" and stage != "release":
+            continue
+        if applies not in ("all", target, kind):
+            continue
+        out.append((bool(CLEARED.fullmatch(state)), "gate %s (%s): %s — %s" % (gate, when, state, what)))
+    return out
+
+
+def compliance_targets():
+    try:
+        with open(os.path.join(os.path.dirname(HERE), "targets.conf"), encoding="utf-8") as f:
+            return {line.split()[0] for line in f if line.strip() and not line.startswith("#") and len(line.split()) >= 8}
+    except OSError:
+        return set()
+
+
+def main(argv):
+    opts = {"--gates": os.path.join(HERE, "gates.conf"), "--version-file": os.path.join(HERE, "VERSION")}
+    i = 0
+    while i < len(argv):
+        if argv[i] not in ("--for", "--manifest", "--verify", "--bundle", "--gates", "--version-file") or i + 1 >= len(argv):
+            sys.stderr.write(__doc__)
+            return 2
+        opts[argv[i]] = argv[i + 1]
+        i += 2
+    if opts.get("--for") not in ("artifact", "release") or not all(k in opts for k in ("--manifest", "--verify", "--bundle")):
+        sys.stderr.write(__doc__)
+        return 2
+
+    def text(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return ""
+    try:
+        gates = read_gates(text(opts["--gates"]))
+    except ValueError as e:
+        print("NO    %s" % e)
+        return 1
+    if not gates:
+        print("NO    no gates (%s): nothing is eligible without them" % opts["--gates"])
+        return 1
+    version = text(opts["--version-file"]).strip()
+    result = judge(opts["--for"], text(opts["--manifest"]), text(opts["--verify"]), opts["--bundle"], gates, version)
+    for ok, line in result:
+        print("%s %s" % ("yes  " if ok else "NO   ", line))
+    good = all(ok for ok, _ in result)
+    print("\neligible for %s: %s" % ("upload as an artifact" if opts["--for"] == "artifact" else "a release", "YES" if good else "NO"))
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

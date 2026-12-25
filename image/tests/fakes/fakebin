@@ -1,0 +1,139 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image; the idea (stand-ins in TEST_ROOT/bin) is TailChaser's tests/system.sh, see image/PROVENANCE.md
+"""A stand-in for the programs smartspot-helper runs, for the tests that start
+the helper as a program of its own (test_cli.py). Linked under each name in
+TEST_ROOT/bin. It writes down how it was called (TEST_ROOT/calls.log, one
+JSON list on a line) and plays just enough of the real thing:
+
+    systemctl    remembers what was enabled and started (TEST_ROOT/units.json);
+                 is-active and is-enabled say it, one line for each unit, as
+                 systemctl does; while TEST_ROOT/enable.fail is there, nothing
+                 can be enabled (and `enable --now` starts nothing then)
+    tailscale    answers from TEST_ROOT/tailscale.json, as the card's 1.106.4 was
+                 seen to (HaveNodeKey is left out when there is no node key; a
+                 logout without one does nothing, and one while nobody can be
+                 reached, TEST_ROOT/tailscale.away, fails); `up` notes the auth key
+                 file it was given, its mode and what was in it (authkey.seen),
+                 and waits while TEST_ROOT/tailscale.block is there (it stands
+                 for nobody having used the login link yet)
+    systemd-run  for the Tailscale login: a link to log in with appears
+    nmcli        "NetworkManager is not running"
+    the rest     nothing, successfully
+"""
+import json
+import os
+import sys
+
+name = os.path.basename(sys.argv[0])
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[0])))
+args = sys.argv[1:]
+
+with open(ROOT + "/calls.log", "a", encoding="utf-8") as f:
+    f.write(json.dumps([name] + args) + "\n")
+
+
+def load(path, default):
+    try:
+        with open(ROOT + "/" + path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def save(path, data):
+    with open(ROOT + "/" + path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+
+if name == "systemctl":
+    u = load("units.json", {"active": [], "enabled": []})
+    flags = [a for a in args if a.startswith("-")]
+    rest = [a for a in args if not a.startswith("-")]
+    verb, units = rest[0], rest[1:]
+    if verb == "enable" and os.path.exists(ROOT + "/enable.fail"):
+        sys.stderr.write("Failed to enable unit: File system is read-only\n")
+        sys.exit(1)
+    if verb in ("start", "restart") or (verb == "enable" and "--now" in flags):
+        u["active"] = sorted(set(u["active"]) | set(units))
+    if verb == "stop" or (verb == "disable" and "--now" in flags):
+        u["active"] = sorted(set(u["active"]) - set(units))
+    if verb == "enable":
+        u["enabled"] = sorted(set(u["enabled"]) | set(units))
+    if verb == "disable":
+        u["enabled"] = sorted(set(u["enabled"]) - set(units))
+    save("units.json", u)
+    if verb == "is-active":
+        print("\n".join("active" if x in u["active"] else "inactive" for x in units))
+        sys.exit(0 if all(x in u["active"] for x in units) else 3)
+    if verb == "is-enabled":
+        if "--quiet" not in flags:
+            print("\n".join("enabled" if x in u["enabled"] else "disabled" for x in units))
+        sys.exit(0 if all(x in u["enabled"] for x in units) else 1)
+    sys.exit(0)
+
+if name == "tailscale":
+    ts = load("tailscale.json", {"BackendState": "NeedsLogin", "AuthURL": ""})
+    if args[:1] == ["version"]:
+        print("1.106.4")
+        sys.exit(0)
+    if "tailscaled.service" not in load("units.json", {"active": []})["active"]:
+        sys.stderr.write("failed to connect to local tailscaled; it doesn't appear to be running\n")
+        sys.exit(1)
+    if args[:1] == ["status"]:
+        ts.setdefault("Self", {"HostName": "smartspot", "DNSName": "smartspot.tail0000.ts.net."})
+        if ts["BackendState"] == "Running":
+            ts["TailscaleIPs"] = ["100.64.0.7"]
+            ts["CurrentTailnet"] = {"Name": "example.org"}
+        print(json.dumps(ts))
+        sys.exit(0)
+    if args[:2] == ["debug", "prefs"]:
+        key = ts.get("HaveNodeKey") is True
+        print(json.dumps({"Config": {"NodeID": "nSYNTHETIC"} if key else None, "LoggedOut": not key, "RunSSH": bool(ts.get("ssh"))}))
+        sys.exit(0)
+    if args[:1] == ["up"]:
+        key = ""
+        for a in args:
+            if a.startswith("--auth-key=file:"):
+                path = a.split(":", 1)[1]
+                with open(path, encoding="ascii") as f:
+                    key = f.read()
+                save("authkey.seen", {"key": key, "mode": oct(os.stat(path).st_mode & 0o777), "path": path})
+        if os.path.exists(ROOT + "/tailscale.block"):
+            import time
+            for _ in range(600):
+                if not os.path.exists(ROOT + "/tailscale.block"):
+                    break
+                time.sleep(0.05)
+        if os.path.exists(ROOT + "/tailscale.fail"):
+            # the real one repeats what it was given when it does not like it
+            sys.stderr.write("backend error: invalid key: %s not valid\n" % key)
+            sys.exit(1)
+        ts.update(BackendState="Running", AuthURL="", HaveNodeKey=True, ssh="--ssh" in args)
+        save("tailscale.json", ts)
+        sys.exit(0)
+    if args[:1] == ["logout"]:
+        if os.path.exists(ROOT + "/tailscale.away") and ts.get("HaveNodeKey"):
+            sys.stderr.write("failed to log out: controlhttp.Dial: all connection attempts failed\n")
+            sys.exit(1)
+        if ts.pop("HaveNodeKey", None):
+            ts.update(BackendState="NeedsLogin", AuthURL="")
+        save("tailscale.json", ts)
+        sys.exit(0)
+    if args[:1] == ["down"]:
+        ts.update(BackendState="Stopped")
+        save("tailscale.json", ts)
+        sys.exit(0)
+    sys.exit(1)
+
+if name == "systemd-run":
+    if "tailscale-wait" in args and not os.path.exists(ROOT + "/tailscale.nolink"):
+        ts = load("tailscale.json", {"BackendState": "NeedsLogin", "AuthURL": ""})
+        ts["AuthURL"] = "https://login.tailscale.example/a/0123456789abcdef"
+        save("tailscale.json", ts)
+    sys.exit(0)
+
+if name == "nmcli":
+    sys.stderr.write("Error: NetworkManager is not running.\n")
+    sys.exit(8)
+
+sys.exit(0)

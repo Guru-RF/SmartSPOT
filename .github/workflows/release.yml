@@ -1,0 +1,231 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SmartSPOT: publish the four images of a version as a GitHub Release. Only when started by hand, and only when
+# every gate of image/release/gates.conf is cleared: the first job asks image/release/gates and stops there, with
+# every open gate named, before anything is fetched. Nothing is built here: the images are the ones a release run
+# of images.yml built on the tag, uploaded and checked; they are fetched from that run, checked again from their
+# files (check-upload, eligible --for release), and published as they are.
+#
+#   gh workflow run release.yml --ref main -f version=1.0.0 -f run_id=<the run of images.yml>
+#
+# Read-only rights, except the last job, which may write the release and does nothing else. No secret but the
+# run's own token, no credentials kept by the checkout, every action pinned by its commit. No workflow writes
+# gates.conf. image/release/README.md.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to publish, typed out (it has to be the one in image/release/VERSION)
+        required: true
+        type: string
+      run_id:
+        description: The run of images.yml (release, on the tag of that version) whose four images are published
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  VERSION: ${{ inputs.version }}
+  RUN_ID: ${{ inputs.run_id }}
+
+jobs:
+  gates:
+    name: The gates, the version, the tag and the run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out, keeping no credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Every gate of image/release/gates.conf, for a release
+        run: |
+          set -o pipefail
+          {
+            echo '### The gates'
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          rc=0
+          image/release/gates --for release | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
+          echo '```' >>"$GITHUB_STEP_SUMMARY"
+          if [ "$rc" != 0 ]; then
+            echo "::error title=Not published::A gate of image/release/gates.conf is still open (they are listed above). A gate is cleared by a reviewed commit that writes cleared:YYYY-MM-DD:<where> into gates.conf, and by nothing else. Nothing was fetched, built or published."
+            exit 1
+          fi
+      - name: From the default branch, the version of this source, its tag behind this commit
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          stop() { echo "::error title=Not published::$*"; exit 1; }
+          if [ -z "$DEFAULT_BRANCH" ] || [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
+            stop "Started on $GITHUB_REF. A release is published from the default branch, where the commits that cleared the gates were reviewed."
+          fi
+          theirs=$(sed -n '1{s/[[:space:]]//g;p}' image/release/VERSION)
+          [[ $theirs =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop "image/release/VERSION does not hold a version (x.y.z)."
+          [ "$VERSION" = "$theirs" ] || stop "The version typed is not the one in image/release/VERSION ($theirs)."
+          tagged=$(git rev-parse -q --verify "refs/tags/v$theirs^{commit}") || stop "There is no tag v$theirs."
+          git merge-base --is-ancestor "$tagged" HEAD || stop "The tag v$theirs ($tagged) is not behind this commit."
+          echo "TAGGED=$tagged" >>"$GITHUB_ENV"
+      - name: The run the images come from
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stop() { echo "::error title=Not published::$*"; exit 1; }
+          [[ $RUN_ID =~ ^[0-9]+$ ]] || stop "run_id is the number of a run of images.yml."
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID") || stop "Run $RUN_ID of this repository cannot be read."
+          is() { [ "$(jq -r "$1" <<<"$run")" = "$2" ] || stop "Run $RUN_ID: $3 (it is $(jq -r "$1" <<<"$run"))."; }
+          is '.path | split("@")[0]' .github/workflows/images.yml "not a run of images.yml"
+          is .event workflow_dispatch "not started by hand"
+          is .status completed "not finished"
+          is .conclusion success "did not succeed"
+          is .head_sha "$TAGGED" "not on the commit of the tag v$VERSION"
+          echo "Run $RUN_ID of images.yml, on the tag v$VERSION ($TAGGED), succeeded." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  check:
+    name: ${{ matrix.target }} ambe, checked again
+    needs: gates
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [pi4-ti, pi5-ti, pi4-wm8960, pi5-wm8960]
+    env:
+      NAME: smartspot-${{ inputs.version }}-${{ matrix.target }}-ambe
+    steps:
+      - name: Check out, keeping no credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The runner (tools, and room on its disk)
+        run: image/release/runner-setup
+      # an image that was not eligible was never uploaded: then there is nothing to fetch, and this fails
+      - name: The image and its bundle, as that run uploaded them
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-${{ env.NAME }}
+          path: ${{ env.SMARTSPOT_SCRATCH }}/got
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+      - name: What was fetched, by its digests
+        run: |
+          set -o pipefail
+          mkdir -p "$SMARTSPOT_SCRATCH/checked"
+          cd "$SMARTSPOT_SCRATCH/got"
+          test -f "$NAME.img.xz"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum >"$SMARTSPOT_SCRATCH/checked/$NAME.fetched.sha256"
+      - name: Checked again from its files, and eligible for a release
+        run: |
+          set -o pipefail
+          got=$SMARTSPOT_SCRATCH/got
+          SMARTSPOT_WORK="$SMARTSPOT_SCRATCH/work" image/release/check-upload "$got"
+          rc=0
+          image/release/eligible --for release --manifest "$got/$NAME.manifest.txt" --verify "$got/verify-again.txt" \
+            --bundle "$got/unpacked/$NAME.bundle" | tee "$SMARTSPOT_SCRATCH/checked/$NAME.eligible-for-release.txt" || rc=$?
+          {
+            echo "### $NAME"
+            echo '```'
+            cat "$got/$NAME.img.xz.sha256"
+            tail -n 1 "$SMARTSPOT_SCRATCH/checked/$NAME.eligible-for-release.txt"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [ "$rc" != 0 ]; then
+            echo "::error title=Not published::$NAME is not eligible for a release (image/release/eligible, above)."
+            exit 1
+          fi
+      - name: Upload what was checked (the digests, not the image)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-${{ matrix.target }}-ambe
+          path: ${{ env.SMARTSPOT_SCRATCH }}/checked
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: The GitHub Release
+    needs: [gates, check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check out, keeping no credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The gates, once more
+        run: image/release/gates --for release
+      - name: The runner (room on its disk)
+        run: image/release/runner-setup
+      - name: What the four checks saw
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: checked-*
+          path: ${{ env.SMARTSPOT_SCRATCH }}/checked
+          merge-multiple: true
+          digest-mismatch: error
+      - name: The four images and their bundles, from that run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-smartspot-${{ inputs.version }}-*-ambe
+          path: ${{ env.SMARTSPOT_SCRATCH }}/got
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+      - name: Exactly the four, and exactly the files that were checked
+        run: |
+          set -o pipefail
+          got=$SMARTSPOT_SCRATCH/got
+          mapfile -t targets < <(awk '!/^#/ && NF >= 8 { print $1 }' image/targets.conf)
+          [ "${targets[*]}" = "pi4-ti pi5-ti pi4-wm8960 pi5-wm8960" ]
+          [ "$(find "$got" -mindepth 1 -maxdepth 1 | wc -l)" = 4 ]
+          mkdir "$SMARTSPOT_SCRATCH/assets"
+          {
+            echo "SmartSPOT $VERSION: four SD card images, one for each board and sound card. Which one to take, and how"
+            echo "to check and write it: docs/GUIDE.md. Each image has the software vocoder plugin (image/VOCODER-NOTICE.md)"
+            echo "and speaks its announcements with pico2wave (en-US; Debian non-free). The complete corresponding source of an image is its"
+            echo "\`.bundle\` (the \`.partNN-of-MM.tar\` files, listed in \`.bundle.SHA256SUMS\`); image/IMAGE-NOTICE.md."
+            echo
+            echo '```'
+          } >"$SMARTSPOT_SCRATCH/notes.md"
+          for target in "${targets[@]}"; do
+            name=smartspot-$VERSION-$target-ambe
+            d=$got/image-$name
+            test -f "$d/$name.img.xz"
+            (cd "$d" && sha256sum --check --strict --quiet "$SMARTSPOT_SCRATCH/checked/$name.fetched.sha256")
+            [ "$(find "$d" -type f | wc -l)" = "$(wc -l <"$SMARTSPOT_SCRATCH/checked/$name.fetched.sha256")" ]
+            [ "$(tail -n 1 "$SMARTSPOT_SCRATCH/checked/$name.eligible-for-release.txt")" = "eligible for a release: YES" ]
+            cp "$d/$name.img.xz" "$d/$name.img.xz.sha256" "$d/$name.manifest.txt" "$d/$name.packages.txt" \
+              "$d/$name.inventory.json" "$d"/volumes/"$name".bundle.* "$SMARTSPOT_SCRATCH/assets/"
+            cat "$d/$name.img.xz.sha256" >>"$SMARTSPOT_SCRATCH/notes.md"
+          done
+          echo '```' >>"$SMARTSPOT_SCRATCH/notes.md"
+          ls -l "$SMARTSPOT_SCRATCH/assets"
+      - name: Publish (the tag has to exist; a release that is already there is left alone)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error title=Not published::A release v$VERSION is already there. It is not changed."
+            exit 1
+          fi
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --title "SmartSPOT $VERSION" \
+            --notes-file "$SMARTSPOT_SCRATCH/notes.md" "$SMARTSPOT_SCRATCH"/assets/*
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json url --jq .url | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,46 @@
+# SmartSPOT: settings for a unit without a screen
+# ===============================================
+#
+# Copy this file to  smartspot-setup.txt  (same place: the small partition of
+# the SD card that every computer shows), take the '#' away in front of what
+# you want, and fill it in. The unit reads it when it starts, takes the
+# settings over, and takes the file away again: afterwards
+# smartspot-setup.done.txt says what was done with each line, without the
+# passphrases.
+#
+# Everything here can also be done later: on the setup pages (the unit's own
+# Wi-Fi network, see SMARTSPOT-ACCESS.txt after its first start) or over SSH
+# with `sudo smartspot-helper`. Nothing here is needed for a unit on a network
+# cable, except a key to log in with.
+
+# --- your Wi-Fi network --------------------------------------------------------
+# wifi_ssid = My network
+# wifi_passphrase = the passphrase of my network
+# wifi_country = BE              (two letters: where the radio is used)
+# wifi_hidden = no               (yes: the network does not show its name)
+
+# --- logging in over SSH ---------------------------------------------------------
+# The public key (the one line in your .pub file). Never the private key.
+# The user is "sysop". There is no password. More than one ssh_key line may be here.
+# ssh_key = ssh-ed25519 AAAA... me@laptop
+
+# --- the hotspot -----------------------------------------------------------------
+# callsign = N0CALL-HS           (your own: the hotspot program does not start without)
+# hostname = smartspot           (the unit is then found as smartspot.local; without this
+#                                 line it makes a name of its own, smartspot-xxxx)
+
+# --- the unit's own setup network ------------------------------------------------
+# A passphrase of your own for it, 12 characters or more. Without this line the
+# unit makes one at its first start and writes it to SMARTSPOT-ACCESS.txt here.
+# setup_passphrase = twelve or more characters
+# setup_ap = yes                 (no: this unit never starts a setup network)
+
+# --- the setup pages on your own network (http://smartspot-xxxx.local/) -----------
+# A setup code of your own for them, 12 characters or more. Without this line the
+# unit makes one at its first start and writes it to SMARTSPOT-ACCESS.txt here
+# (read it only after the unit was shut down) and shows it on a screen (HDMI).
+# Without a screen, this line is how you know the code from the first start on.
+# setup_code = twelve or more characters
+
+# A value is what follows the '='. Put it between "double quotes" when it
+# starts or ends with a space.

@@ -1,0 +1,97 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+"""Are the gates of the release cleared? Asked before anything is built, fetched or published.
+
+    image/release/gates --for artifact|release [--gates image/release/gates.conf] [--targets image/targets.conf]
+
+Reads gates.conf as image/release/eligible does and prints one line for every gate that stands before the
+images of the release (every target of targets.conf, each with the vocoder plugin): "--for artifact" the gates
+before an image is uploaded anywhere, "--for release" those and the ones before it is published.
+
+Exit status 0: every one of them is cleared. 1: at least one is open, or the file cannot be relied on (it is
+missing, empty, has a line that is not a gate, or for a release names no gate of the release stage for one of
+the images). 2: wrong use. Fail-closed, and it decides nothing and changes nothing: a gate is cleared by a
+reviewed commit that writes "cleared:YYYY-MM-DD:<where>" into gates.conf, and by nothing else.
+"""
+import importlib.machinery
+import importlib.util
+import os
+import sys
+
+sys.dont_write_bytecode = True      # -I leaves PYTHONDONTWRITEBYTECODE unread: nothing is written into the source
+HERE = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_loader("eligible", importlib.machinery.SourceFileLoader("eligible", os.path.join(HERE, "eligible")))
+eligible = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(eligible)
+
+KIND = "ambe"       # every image of a release has the vocoder plugin
+
+
+def read_targets(text):
+    """The targets of targets.conf, in its order."""
+    return [line.split()[0] for line in text.splitlines() if line.strip() and not line.startswith("#") and len(line.split()) >= 8]
+
+
+def judge(stage, gates, targets):
+    """([(cleared, line)], [what makes the file unreliable])."""
+    out, wrong = [], []
+    known = set(targets) | {"all", KIND, "nocodec"}
+    for gate, state, when, applies, what in gates:
+        if applies not in known:
+            wrong.append("gate %s applies to %s, which is no target of targets.conf" % (gate, applies))
+            continue
+        if applies == "nocodec" or (when == "release" and stage != "release"):
+            continue
+        out.append((bool(eligible.CLEARED.fullmatch(state)), "gate %s (%s, %s): %s — %s" % (gate, when, applies, state, what)))
+    if not targets:
+        wrong.append("targets.conf names no target")
+    if not gates:
+        wrong.append("no gates: nothing is cleared without them")
+    elif stage == "release":
+        for target in targets:
+            if not any(when == "release" and applies in ("all", KIND, target) for _, _, when, applies, _ in gates):
+                wrong.append("no gate of the release stage stands before %s-%s" % (target, KIND))
+    return out, wrong
+
+
+def main(argv):
+    opts = {"--gates": os.path.join(HERE, "gates.conf"), "--targets": os.path.join(os.path.dirname(HERE), "targets.conf")}
+    i = 0
+    while i < len(argv):
+        if argv[i] not in ("--for", "--gates", "--targets") or i + 1 >= len(argv):
+            sys.stderr.write(__doc__)
+            return 2
+        opts[argv[i]] = argv[i + 1]
+        i += 2
+    if opts.get("--for") not in ("artifact", "release"):
+        sys.stderr.write(__doc__)
+        return 2
+
+    def text(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return ""
+    try:
+        gates = eligible.read_gates(text(opts["--gates"]))
+    except ValueError as e:
+        print("NO    %s" % e)
+        return 1
+    result, wrong = judge(opts["--for"], gates, read_targets(text(opts["--targets"])))
+    for ok, line in result:
+        print("%s %s" % ("yes  " if ok else "OPEN ", line))
+    for line in wrong:
+        print("NO    %s" % line)
+    still = sum(1 for ok, _ in result if not ok)
+    good = not still and not wrong
+    words = "upload as an artifact" if opts["--for"] == "artifact" else "a release"
+    if good:
+        print("\nevery gate for %s is cleared (%d)" % (words, len(result)))
+    else:
+        print("\nNOT cleared for %s: %d of %d gates open%s" % (words, still, len(result), ", and the file cannot be relied on" if wrong else ""))
+    return 0 if good else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

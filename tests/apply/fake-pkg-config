@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stands in for pkg-config while `run` builds the daemon for the rig: libgpiod and ALSA are the
+# pretended board of fakehw.c (their headers are the real ones), Opus is linked in.
+case "$*" in
+*--exists*) ;;
+*--modversion*) echo 0 ;;
+*--cflags*) echo "-I/usr/include/opus" ;;
+*--libs*) echo "-L/rig/static -L/rig -lfakehw -lopus -lssl -lcrypto -Wl,-rpath,/opt/rig" ;;
+esac

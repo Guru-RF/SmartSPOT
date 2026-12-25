@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# A file smartspot-setup.txt on the boot partition: its settings are taken
+# over before the network comes up (a Wi-Fi network given there is joined by
+# NetworkManager in this same start), and the file is taken away.
+[Unit]
+Description=SmartSPOT: settings left on the boot partition (smartspot-setup.txt)
+Documentation=file:///usr/share/doc/smartspot/README.md
+RequiresMountsFor=/boot/firmware
+ConditionPathExists=/boot/firmware/smartspot-setup.txt
+Wants=network-pre.target
+Before=network-pre.target NetworkManager.service ssh.service smartspot-setup.service smartspotd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/smartspot-setup/bin/smartspot-provision
+TimeoutStartSec=180
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

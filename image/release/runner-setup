@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# A GitHub-hosted Ubuntu runner, made ready for image/build.sh, image/verify and image/release/bundle; and
+# what it is and can do.
+#
+#   image/release/runner-setup            install what the build needs, and make room (sudo; only on a
+#                                         GitHub-hosted runner, which is thrown away after the job)
+#   image/release/runner-setup --tools    only install (enough for image/tests/run)
+#   image/release/runner-setup --probe    say what this machine is and can do (Markdown, for the job summary);
+#                                         exit status 1 when it cannot build
+#
+# The build needs rootless podman, /dev/fuse, and on x86_64 qemu-user registered with binfmt_misc with
+# flag F (image/build.sh). On Ubuntu 24.04 rootless podman needs unprivileged user namespaces, which
+# AppArmor may restrict: they are allowed on the runner. An image, its work and its bundle take about 15 GB:
+# the toolchains the runner brings and nothing here uses are removed, and SMARTSPOT_SCRATCH (in
+# $GITHUB_ENV) names the directory with the most room.
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+IMAGE_DIR=$(dirname "$HERE")
+# shellcheck source=../pins.conf
+. "$IMAGE_DIR/pins.conf"
+
+probe() {
+    local arch base ok=1 f
+    arch=$(uname -m)
+    printf '### The runner\n\n'
+    printf -- '- machine: %s, kernel %s, %s CPUs, %s MB memory\n' "$arch" "$(uname -r)" "$(nproc)" "$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo)"
+    printf -- '- system: %s\n' "$(. /etc/os-release && echo "$PRETTY_NAME")"
+    printf -- '- free space: %s\n' "$(df -h --output=avail,target / /mnt 2>/dev/null | tail -n +2 | awk '!seen[$2]++ { printf "%s on %s; ", $1, $2 }')"
+    printf -- '- source: %s (%s)\n' "$(GIT_OPTIONAL_LOCKS=0 git -C "$IMAGE_DIR" rev-parse -q --verify HEAD 2>/dev/null || echo 'no commit')" \
+        "$(GIT_OPTIONAL_LOCKS=0 git -C "$IMAGE_DIR" describe --tags --always --dirty 2>/dev/null || echo '?')"
+    if command -v podman >/dev/null; then printf -- '- %s\n' "$(podman --version)"; else printf -- '- **no podman**\n'; ok=0; fi
+    if [ -c /dev/fuse ]; then printf -- '- /dev/fuse: there\n'; else printf -- '- **no /dev/fuse**\n'; ok=0; fi
+    printf -- '- unprivileged user namespaces restricted by AppArmor: %s\n' "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 'no such setting')"
+    case $arch in
+    x86_64)
+        base=$PIN_BUILDER_BASE_AMD64
+        f=/proc/sys/fs/binfmt_misc/qemu-aarch64
+        if [ -r "$f" ] && grep -qx enabled "$f" && grep -q '^flags:.*F' "$f"; then
+            printf -- '- arm64 programs: qemu-user through binfmt_misc, %s\n' "$(grep '^flags:' "$f")"
+        else
+            printf -- '- **arm64 programs cannot run here** (qemu-aarch64 is not registered with flag F)\n'
+            ok=0
+        fi
+        ;;
+    aarch64) base=$PIN_BUILDER_BASE_ARM64; printf -- '- arm64 programs: natively\n' ;;
+    *) printf -- '- **%s: no build on this machine**\n' "$arch"; ok=0; base="" ;;
+    esac
+    if [ -n "$base" ] && command -v podman >/dev/null; then
+        if podman run --rm --network none --security-opt label=disable "$base" true >/dev/null 2>&1; then
+            printf -- '- a rootless container of the pinned builder base starts (%s)\n' "${base##*@}"
+        else
+            printf -- '- **a rootless container does not start here**\n'
+            ok=0
+        fi
+    fi
+    if [ $ok = 1 ]; then printf '\nThis runner can build the images.\n'; else printf '\n**This runner cannot build the images.**\n'; fi
+    [ $ok = 1 ]
+}
+
+setup() {
+    [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || {
+        echo "runner-setup: only on a GitHub-hosted runner: it installs packages, removes toolchains and changes kernel settings" >&2
+        exit 2
+    }
+    local want=(podman fuse3) w
+    [ "$(uname -m)" != x86_64 ] || want+=(qemu-user-static binfmt-support)
+    sudo apt-get update -qq
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${want[@]}" >/dev/null
+    if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+        sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+        echo "runner-setup: unprivileged user namespaces allowed (this runner only)"
+    fi
+    echo "runner-setup: installed or present: ${want[*]}"
+    [ "${1:-}" != --tools ] || return 0
+    sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+        /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift
+    if [ -d /mnt ] && [ "$(df --output=avail -k /mnt | tail -1)" -gt "$(df --output=avail -k "${RUNNER_TEMP:-/tmp}" | tail -1)" ]; then
+        w=/mnt/smartspot
+    else
+        w=${RUNNER_TEMP:-/tmp}/smartspot
+    fi
+    sudo mkdir -p "$w"
+    sudo chown "$(id -u):$(id -g)" "$w"
+    [ -z "${GITHUB_ENV:-}" ] || echo "SMARTSPOT_SCRATCH=$w" >>"$GITHUB_ENV"
+    echo "runner-setup: work in $w; free: $(df -h --output=avail "$w" | tail -1 | tr -d ' ')"
+}
+
+case ${1:-} in
+"" | --tools) setup "${1:-}" ;;
+--probe) probe ;;
+*) sed -n '4,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

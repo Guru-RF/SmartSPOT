@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The whole hotspot and its setup pages in a container, and Reboot, Halt and Shut down
+# chosen on the System page: test_down.py. systemctl is a stand-in there that writes down
+# what would take a machine down and does nothing with it; nothing of this machine is used.
+#
+#   tests/power/run                         everything: a quarter of an hour
+#   tests/power/run Once NobodyIsCutOff     only these
+#
+# SMARTSPOT_BUILDER, SMARTSPOT_TESTS and OUT as for tests/apply/run, which does the work.
+#   OLD=/some/smartspotd      a program from before this, to see that it is not taken for a quiet one
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+export OUT=${OUT:-$(dirname "$(dirname "$HERE")")/build/tests-power-rig} RIG_TEST=/src/tests/power/test_down.py
+mkdir -p "$OUT"
+[ -z "${OLD:-}" ] || install -m 755 "$OLD" "$OUT/old-smartspotd"
+[ $# -gt 0 ] || set -- Once NobodyIsCutOff Meanwhile Without
+exec "$HERE/../apply/run" "$@"

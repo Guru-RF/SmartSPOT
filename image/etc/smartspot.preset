@@ -1,0 +1,15 @@
+# SmartSPOT image: what a systemd "preset" may not switch on, and what it must.
+# (On a first boot systemd applies its presets, and a unit without one counts
+# as "enable".)
+disable ssh.service
+disable ssh.socket
+disable userconfig.service
+disable tailscaled.service
+enable smartspot-setup.service
+enable smartspot-provision.service
+enable smartspot-hostkeys.service
+enable smartspot-hostname.service
+enable smartspotd.service
+enable smartspot-hdmi.service
+enable smartspot-hdmi-access.socket
+enable wm8960-soundcard.service

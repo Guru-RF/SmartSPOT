@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# image/verify for an image of the release matrix, as its manifest says it was built:
+#
+#   image/release/verify-built OUT/NAME.img.xz
+#
+# Reads NAME.manifest.txt next to it: the target ("target:"), the profile, the vocoder plugin's digest or
+# "none" ("vocoder plugin:"), the output ceiling of a TI image ("settings: ... ti-output-max=") and what it
+# speaks with ("speech:": pico2wave, or nothing), and runs image/verify with exactly those. Only public images
+# of a target of image/targets.conf, never one with a Piper voice, and a release image (not smartspot-TEST-...)
+# only with the vocoder plugin and with pico2wave: every image of a release has both. A manifest that does
+# not say all of it, or says it twice, stops it. Exit status: image/verify's, or 2.
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+die() { printf 'verify-built: %s\n' "$*" >&2; exit 2; }
+[ $# = 1 ] || { sed -n '4,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2; }
+img=$1
+[[ $img == *.img.xz ]] && [ -f "$img" ] || die "$img is not an .img.xz file"
+m=${img%.img.xz}.manifest.txt
+[ -f "$m" ] || die "$m is not there (build.sh writes it next to the image)"
+
+one() {     # the one value a pattern finds in the manifest
+    local v
+    v=$(sed -n "$1" "$m")
+    [ -n "$v" ] && [ "$(printf '%s\n' "$v" | wc -l)" = 1 ] || die "the manifest does not say $2 exactly once"
+    printf '%s\n' "$v"
+}
+name=$(one 's/^name: *\([^ ]*\)$/\1/p' "its name")
+[ "$name" = "$(basename "$img" .img.xz)" ] || die "the manifest is of $name, not of $(basename "$img")"
+profile=$(one 's/^profile: *\([a-z]*\)$/\1/p' "the profile")
+[ "$profile" = public ] || die "$name is a $profile image: only public images are checked here"
+target=$(one 's/^target: *\([a-z0-9-]*\) .*/\1/p' "the target")
+awk -v t="$target" '!/^#/ && NF >= 8 && $1 == t { f = 1 } END { exit !f }' "$HERE/../targets.conf" ||
+    die "$target is not a target of image/targets.conf"
+voc=$(one 's/^ *vocoder plugin: *\([0-9a-f]\{64\}\|none\)\( .*\)\{0,1\}$/\1/p' "the vocoder plugin")
+tomax=$(one 's/^settings:.* ti-output-max=\([0-9a-z]*\) .*/\1/p' "the output ceiling")
+[[ $name == smartspot-TEST-* ]] || [ "$voc" != none ] ||
+    die "$name is a release image without the vocoder plugin: every image of a release has it"
+speech=$(one 's/^speech: *\(.*\)$/\1/p' "what it speaks with")
+case $speech in
+"pico2wave (libttspico-utils, Debian non-free)"*) voice=pico ;;
+"pico2wave no, "*) voice=none ;;
+*) die "$name speaks with neither pico2wave nor nothing ($speech): an image with a voice is not checked here" ;;
+esac
+[[ $name == smartspot-TEST-* ]] || [ "$voice" = pico ] ||
+    die "$name is a release image without pico2wave: every image of a release speaks with it"
+
+args=(--target "$target")
+if [ "$voc" = none ]; then args+=(--vocoder none); else args+=(--vocoder mbelib-neo --plugin-sha256 "$voc"); fi
+[ "$tomax" = default ] || args+=(--ti-output-max "$tomax")
+[ "$voice" = none ] || args+=(--voice "$voice")
+printf 'verify-built: image/verify %s %s\n' "$(basename "$img")" "${args[*]}" >&2
+exec "$HERE/../verify" "$img" "${args[@]}"

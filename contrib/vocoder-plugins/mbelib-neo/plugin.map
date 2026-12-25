@@ -1,0 +1,4 @@
+{
+	global: smartspot_vocoder_plugin_v1;
+	local: *;
+};

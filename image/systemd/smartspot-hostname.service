@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# A name of this unit's own (smartspot- and four letters or digits), made once, at the first start of a card of an image
+# built without SMARTSPOT_HOSTNAME: see smartspot_setup/unitname.py. It runs before anything that uses the name (the network,
+# mDNS, cloud-init, the SSH host keys, the setup pages) and takes the image's note away; it never runs again after that.
+[Unit]
+Description=SmartSPOT: a name of this unit's own, at its first start
+Documentation=file:///usr/share/doc/smartspot/README.md
+DefaultDependencies=no
+ConditionPathExists=/etc/smartspot-setup/unit-name.pending
+After=systemd-remount-fs.service
+Before=sysinit.target shutdown.target systemd-hostnamed.service NetworkManager.service avahi-daemon.service avahi-daemon.socket
+Before=cloud-init-local.service cloud-init-main.service cloud-init-network.service
+Before=smartspot-provision.service smartspot-setup.service smartspot-hostkeys.service ssh.service sshd-keygen.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/smartspot-setup/bin/smartspot-hostname
+TimeoutStartSec=60
+
+[Install]
+WantedBy=sysinit.target

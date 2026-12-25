@@ -1,0 +1,14 @@
+# LeakSanitizer suppression used ONLY for test_mbeneo under `make test SAN=1`.
+#
+# mbelib-neo keeps one FFT plan per thread that ever coded a frame
+# (src/core/mbelib.c, `mbe_fft_plan_instance`, thread-local) and has no call to
+# release it, so a thread that ends leaves its plan behind: a few kB per thread,
+# once. In the daemon the coding threads are the three backend workers, which
+# live as long as their backend. The plugin is unloaded before the report, so
+# the frames inside it cannot be named; the nearest frame that can is the seam's
+# call into the plugin. Reported in docs/VOCODER.md; not hidden anywhere else.
+# Measured: 9,190 bytes in 4 allocations per thread (and per load of the plugin
+# on a thread that used it: unloading the plugin drops its thread-local pointer).
+# The second entry is the same plan, first needed by the loader's self-tests.
+leak:soft_call
+leak:vocoder_kat

@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# The tools image/build.sh and image/tests work with, in a container: nothing
+# is installed on the build host, and nothing in here runs as the host's root.
+#
+#   builder   what the image build needs: the file system tools that work on
+#             plain files (no loop devices), and FUSE to mount the root
+#             partition inside the container's own user namespace
+#   tests     builder, and what the offline tests ask for: the NetworkManager
+#             of the image's Debian release (its key file parser, and a real
+#             daemon on virtual Ethernet inside the container), dnsmasq,
+#             nftables, the lint tools
+#   compliance  builder, and sqv: image/release/bundle checks the archives'
+#             signed indexes with it, with the keyrings of the image's apt
+#             (a stage of its own, so that the builder stays as it is)
+#
+# BASE is docker.io/library/debian:trixie-slim by digest (image/pins.conf);
+# build.sh passes the one for the build host. The Debian packages below are
+# whatever trixie has on the day: the build writes their versions down
+# (manifest), it does not pin them.
+ARG BASE
+FROM ${BASE} AS builder
+ENV DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends \
+      attr ca-certificates coreutils curl dosfstools e2fsprogs fdisk file fuse2fs fuse3 git \
+      mtools procps python3 rsync tar util-linux xz-utils zstd \
+ && rm -rf /var/lib/apt/lists/* \
+ && printf 'user_allow_other\n' >/etc/fuse.conf
+
+FROM builder AS tests
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends \
+      dbus dnsmasq-base iproute2 iputils-ping network-manager nftables openssh-client \
+      shellcheck sudo systemd \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM builder AS compliance
+RUN apt-get update -qq \
+ && apt-get install -y -qq --no-install-recommends sqv \
+ && rm -rf /var/lib/apt/lists/*

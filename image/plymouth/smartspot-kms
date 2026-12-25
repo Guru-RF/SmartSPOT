@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later - SmartSPOT image, see image/PROVENANCE.md
+#
+# An initramfs-tools hook, on a unit /etc/initramfs-tools/hooks/smartspot-kms: with it the display driver of a
+# Raspberry Pi 4 or 5 (the same two modules, each for its own kernel) is in the initramfs, so the logo (image/plymouth/smartspot) can be on the screen before the
+# card's large partition is mounted, and not some seconds after.
+#
+#   vc4            the display driver (Plymouth's own hook asks for it as well)
+#   i2c-brcmstb    the bus on which an HDMI port asks the monitor what it is; the HDMI part of vc4 waits for it
+#
+# Nothing for sound: SmartSPOT starts vc4 with "noaudio" (config.txt), and sound never goes to HDMI. A module
+# that a kernel does not have is left out without a word, and without this file the logo is only later.
+
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in
+prereqs)
+    prereqs
+    exit 0
+    ;;
+esac
+
+. /usr/share/initramfs-tools/hook-functions
+
+manual_add_modules vc4 i2c-brcmstb
+exit 0

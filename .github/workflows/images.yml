@@ -1,0 +1,203 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SmartSPOT: the four SD card images of image/targets.conf (four boards and sound cards, each with the vocoder
+# plugin and with pico2wave, en-US: version 1.0.0 has no image without them), built, verified, bundled with their sources and checked. Only
+# when started by hand. Read-only rights, no secret, no credentials kept by the checkout, every action pinned by
+# its commit. An image is uploaded
+# (as an artifact of the run, kept 14 days) only when image/release/eligible says yes, and is checked again from its
+# files on another runner. Nothing is released or published by this workflow: image/release/README.md.
+name: images
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release build (only on the tag v1.0.0, clean); otherwise test images named smartspot-TEST-…
+        type: boolean
+        default: false
+      runner:
+        description: The runner (arm64 runs the image's programs natively; x86_64 through qemu-user)
+        type: choice
+        options:
+          - ubuntu-24.04-arm
+          - ubuntu-24.04
+        default: ubuntu-24.04-arm
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SMARTSPOT_RELEASE: ${{ inputs.release && '1' || '0' }}
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  probe:
+    name: The runner, and the plan
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out, keeping no credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Rootless podman, qemu-user where needed
+        run: image/release/runner-setup --tools
+      - name: What this runner is and can do
+        run: |
+          set -o pipefail
+          image/release/runner-setup --probe | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The four images, and what build.sh refuses (nothing is built)
+        run: |
+          set -o pipefail
+          if [ "$SMARTSPOT_RELEASE" = 1 ]; then image/release/plan-all --release; else image/release/plan-all; fi |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: ${{ matrix.target }} ambe
+    needs: probe
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [pi4-ti, pi5-ti, pi4-wm8960, pi5-wm8960]
+    env:
+      SMARTSPOT_TARGET: ${{ matrix.target }}
+      SMARTSPOT_VOCODER: mbelib-neo
+      SMARTSPOT_PICO: "1"
+    steps:
+      - name: Check out, keeping no credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The runner (tools, and room on its disk)
+        run: image/release/runner-setup
+      - name: The image's name
+        run: |
+          name=$(image/build.sh --plan | sed -n 's/^name=//p')
+          [ -n "$name" ]
+          echo "NAME=$name" >>"$GITHUB_ENV"
+          mkdir -p "$SMARTSPOT_SCRATCH/out" "$SMARTSPOT_SCRATCH/report" "$SMARTSPOT_SCRATCH/upload"
+          echo "### $name" >>"$GITHUB_STEP_SUMMARY"
+      - name: Build
+        run: |
+          set -o pipefail
+          SMARTSPOT_WORK="$SMARTSPOT_SCRATCH/work" SMARTSPOT_OUT="$SMARTSPOT_SCRATCH/out" image/build.sh 2>&1 |
+            tee "$SMARTSPOT_SCRATCH/report/$NAME.build.log"
+          test -f "$SMARTSPOT_SCRATCH/out/$NAME.img.xz"
+          rm -rf "$SMARTSPOT_SCRATCH/work/build"
+      - name: Verify, as its manifest says it was built
+        run: |
+          set -o pipefail
+          SMARTSPOT_WORK="$SMARTSPOT_SCRATCH/work" image/release/verify-built "$SMARTSPOT_SCRATCH/out/$NAME.img.xz" |
+            tee "$SMARTSPOT_SCRATCH/out/$NAME.verify.txt"
+      - name: The vocoder plugin and pico2wave are in it (every image of 1.0.0 has both; none goes on without them)
+        run: |
+          out=$SMARTSPOT_SCRATCH/out
+          case $NAME in *-ambe) ;; *) echo "$NAME is not an -ambe image"; exit 1 ;; esac
+          grep -Eq '^vocoder: +software plugin' "$out/$NAME.manifest.txt"
+          grep -Eq '^speech: +pico2wave \(libttspico-utils, Debian non-free\)' "$out/$NAME.manifest.txt"
+          grep -Fq "0 failed (profile: public, target: $SMARTSPOT_TARGET, vocoder: the plugin, voice: pico)" "$out/$NAME.verify.txt"
+      - name: The bundle (every source, the notices, the SBOM) and its check
+        continue-on-error: true
+        run: SMARTSPOT_WORK="$SMARTSPOT_SCRATCH/work" image/release/bundle "$SMARTSPOT_SCRATCH/out/$NAME.img.xz"
+      - name: May it be uploaded? (image/release/eligible --for artifact)
+        id: eligible
+        run: |
+          out=$SMARTSPOT_SCRATCH/out
+          set +e
+          image/release/eligible --for artifact --manifest "$out/$NAME.manifest.txt" --verify "$out/$NAME.verify.txt" \
+            --bundle "$out/$NAME.bundle" >"$SMARTSPOT_SCRATCH/report/$NAME.eligible.txt"
+          rc=$?
+          set -e
+          cat "$SMARTSPOT_SCRATCH/report/$NAME.eligible.txt"
+          case $rc in
+          0) echo "upload=yes" >>"$GITHUB_OUTPUT" ;;
+          1) echo "upload=no" >>"$GITHUB_OUTPUT" ;;
+          *) exit "$rc" ;;
+          esac
+      - name: The image and its bundle in volumes, for the upload
+        if: steps.eligible.outputs.upload == 'yes'
+        run: |
+          out=$SMARTSPOT_SCRATCH/out
+          up=$SMARTSPOT_SCRATCH/upload
+          cp "$out/$NAME.img.xz" "$out/$NAME.img.xz.sha256" "$out/$NAME.manifest.txt" "$out/$NAME.packages.txt" \
+            "$out/$NAME.inventory.json" "$up/"
+          cp -r "$out/$NAME.sources" "$up/"
+          python3 -I -B image/release/compliance.py pack --bundle "$out/$NAME.bundle" --out "$up/volumes"
+      - name: The report
+        if: always()
+        run: |
+          out=$SMARTSPOT_SCRATCH/out
+          rep=$SMARTSPOT_SCRATCH/report
+          for f in "$NAME.manifest.txt" "$NAME.packages.txt" "$NAME.inventory.json" "$NAME.img.xz.sha256" "$NAME.verify.txt"; do
+            if [ -f "$out/$f" ]; then cp "$out/$f" "$rep/"; fi
+          done
+          for f in check.txt inventory-of-the-image.json goinfo.json gomods.json sbom.spdx.json sources/sources.json notices/NOTICES.md; do
+            if [ -f "$out/$NAME.bundle/$f" ]; then cp "$out/$NAME.bundle/$f" "$rep/$NAME.bundle.$(basename "$f")"; fi
+          done
+          {
+            echo '```'
+            if [ -f "$out/$NAME.img.xz.sha256" ]; then cat "$out/$NAME.img.xz.sha256"; else echo "no image"; fi
+            if [ -f "$out/$NAME.verify.txt" ]; then tail -n 1 "$out/$NAME.verify.txt"; else echo "not verified"; fi
+            if [ -f "$out/$NAME.bundle/check.txt" ]; then grep -E '^(FAIL|compliance check)' "$out/$NAME.bundle/check.txt"; else echo "no bundle"; fi
+            if [ -f "$rep/$NAME.eligible.txt" ]; then cat "$rep/$NAME.eligible.txt"; else echo "eligibility not judged"; fi
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: report-${{ matrix.target }}-ambe
+          path: ${{ env.SMARTSPOT_SCRATCH }}/report
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload the image and its bundle (eligible only)
+        if: steps.eligible.outputs.upload == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ env.NAME }}
+          path: ${{ env.SMARTSPOT_SCRATCH }}/upload
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  check:
+    name: The uploaded images, checked again from their files
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    steps:
+      - name: Check out, keeping no credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The runner (tools, and room on its disk)
+        run: image/release/runner-setup
+      # none uploaded: nothing is downloaded, and that is no error; a digest that does not match is one
+      - name: Download every image this run uploaded
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*
+          path: ${{ env.SMARTSPOT_SCRATCH }}/got
+          digest-mismatch: error
+      - name: Check each again
+        run: |
+          got=$SMARTSPOT_SCRATCH/got
+          dirs=()
+          # one artifact is unpacked into the path itself, several each into a directory of its name
+          if compgen -G "$got/*.img.xz" >/dev/null; then dirs+=("$got"); fi
+          for d in "$got"/image-*/; do
+            if [ -d "$d" ]; then dirs+=("$d"); fi
+          done
+          for d in "${dirs[@]}"; do
+            SMARTSPOT_WORK="$SMARTSPOT_SCRATCH/work" image/release/check-upload "$d"
+          done
+          echo "Checked again from their files: ${#dirs[@]} uploaded images (an image that is not eligible is not uploaded)." |
+            tee -a "$GITHUB_STEP_SUMMARY"

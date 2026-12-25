@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0e14">
+<title>SmartSPOT</title>
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8cmVjdCBpZD0ic21hcnRzcG90LW91dGxpbmUiIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgcng9IjIzIiBmaWxsPSIjNkI1MzI3Ii8+CiAgPHJlY3QgaWQ9InNtYXJ0c3BvdC10aWxlIiB4PSIyLjQiIHk9IjIuNCIgd2lkdGg9IjkxLjIiIGhlaWdodD0iOTEuMiIgcng9IjIwLjYiIGZpbGw9IiMxMjE1MUEiLz4KICA8ZyBpZD0ic21hcnRzcG90LWxpbmsiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0Y5QjkzNCIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPgogICAgPHBhdGggZD0iTTQxIDI2TDQ0LjUgMjIuNUEyMC41MDYgMjAuNTA2IDAgMCAxIDczLjUgNTEuNUw3MCA1NSIvPgogICAgPHBhdGggZD0iTTU1IDcwTDUxLjUgNzMuNUEyMC41MDYgMjAuNTA2IDAgMCAxIDIyLjUgNDQuNUwyNiA0MSIvPgogIDwvZz4KICA8Y2lyY2xlIGlkPSJzbWFydHNwb3Qtc3BvdCIgY3g9IjQ4IiBjeT0iNDgiIHI9IjExIiBmaWxsPSIjRjlCOTM0Ii8+Cjwvc3ZnPgo=">
+</head>
+<body>
+
+<div id="login" class="login-overlay" hidden>
+  <form id="loginForm" class="login-box">
+    <div class="login-title">SmartSPOT</div>
+    <input id="luser" placeholder="username" autocomplete="username">
+    <input id="lpass" type="password" placeholder="password" autocomplete="current-password">
+    <button type="submit" class="go">Sign in</button>
+    <div id="loginErr" class="login-err"></div>
+  </form>
+</div>
+
+<div class="masthead">
+  <div style="display:flex;align-items:center;gap:10px">
+    <img id="smartspotLogoPreview" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgdmlld0JveD0iMCAwIDk2IDk2Ij4KICA8cmVjdCBpZD0ic21hcnRzcG90LW91dGxpbmUiIHdpZHRoPSI5NiIgaGVpZ2h0PSI5NiIgcng9IjIzIiBmaWxsPSIjNkI1MzI3Ii8+CiAgPHJlY3QgaWQ9InNtYXJ0c3BvdC10aWxlIiB4PSIyLjQiIHk9IjIuNCIgd2lkdGg9IjkxLjIiIGhlaWdodD0iOTEuMiIgcng9IjIwLjYiIGZpbGw9IiMxMjE1MUEiLz4KICA8ZyBpZD0ic21hcnRzcG90LWxpbmsiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI0Y5QjkzNCIgc3Ryb2tlLXdpZHRoPSI5IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPgogICAgPHBhdGggZD0iTTQxIDI2TDQ0LjUgMjIuNUEyMC41MDYgMjAuNTA2IDAgMCAxIDczLjUgNTEuNUw3MCA1NSIvPgogICAgPHBhdGggZD0iTTU1IDcwTDUxLjUgNzMuNUEyMC41MDYgMjAuNTA2IDAgMCAxIDIyLjUgNDQuNUwyNiA0MSIvPgogIDwvZz4KICA8Y2lyY2xlIGlkPSJzbWFydHNwb3Qtc3BvdCIgY3g9IjQ4IiBjeT0iNDgiIHI9IjExIiBmaWxsPSIjRjlCOTM0Ii8+Cjwvc3ZnPgo=" alt="" width="42" height="42">
+    <div><div class="wordmark">Smart<b>SPOT</b></div><div class="tag">DASHBOARD</div></div>
+  </div>
+  <nav class="surf" id="surfNav" aria-label="Sections" hidden><a href="/dashboard/" class="on" aria-current="page">Dashboard</a><a href="/setup/">System</a><a href="/dashboard/signin" id="navSign" hidden>Sign in</a></nav>
+</div>
+
+<header>
+  <div class="brand"><span id="callsign">—</span><span class="op" id="operator"></span></div>
+  <div class="status"><span class="dot" id="connDot"></span><span id="conn">connecting…</span></div>
+  <div class="freq" id="freq"></div>
+</header>
+
+<p class="guest-note" id="guestNote" hidden>You are looking only. The controls and the settings need the setup code of this unit: <a href="/dashboard/signin">sign in</a>.</p>
+<p class="guest-note" id="linksOut" role="alert" hidden>You are signed out of this unit. Your unsaved edits are still here. <a href="/dashboard/signin" target="_blank" rel="noopener">Sign in again in a new tab</a> to save them.</p>
+
+<nav class="tabs" aria-label="Dashboard">
+  <button class="tab active" data-page="control">Control</button>
+  <button class="tab" data-page="links">Links</button>
+  <button class="tab" data-page="buttons">Buttons</button>
+  <button class="tab" data-page="dtmf">DTMF</button>
+  <button class="tab" data-page="ctcss">CTCSS</button>
+  <button class="tab" data-page="radio">Radio</button>
+  <button class="tab" data-page="system">System</button>
+</nav>
+
+<div id="page-control">
+  <section class="now panel">
+    <div class="state-badge" id="engState">—</div>
+    <div>
+      <div class="sel-tg" id="selTg">—</div>
+      <div class="sel-net" id="selNet"></div>
+      <div class="sel-talker" id="talker"></div>
+    </div>
+    <div class="indicators">
+      <span class="chip lock clickable"   id="chipLock"   role="button" tabindex="0" title="Soft lock — freeze the link (TG still follows on it). Click to toggle.">lock</span>
+      <span class="chip hard clickable"   id="chipHard"   role="button" tabindex="0" title="Exclusive lock — freeze TG + link. Click to toggle.">excl</span>
+      <span class="chip follow clickable" id="chipFollow" role="button" tabindex="0" title="Dynamic follow — release any lock. Click to unlock.">follow</span>
+      <span class="chip call"   id="chipCall">call</span>
+    </div>
+    <div class="smeter-wrap" title="RX signal strength (local receive)">
+      <span class="smeter-cap">RX&nbsp;S</span>
+      <div class="smeter" id="smeter"></div>
+      <span class="smeter-read" id="smeterVal">—</span>
+    </div>
+    <div class="aud" role="group" aria-label="Audio meter">
+      <span class="aud-cap" aria-hidden="true">dBFS</span>
+      <div class="lvl-bar aud-bar" id="audBar" role="meter" aria-label="Audio level, average" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" aria-valuetext="no data"><span class="lvl-rms" id="audRms"></span><span class="lvl-peak" id="audPeak" hidden></span></div>
+      <span class="aud-read" id="audRead">—</span>
+      <canvas class="aud-plot" id="audPlot" role="img" aria-label="Spectrum: no data"></canvas>
+      <div class="aud-ctl">
+        <span class="aud-now"><b id="audSide">Input</b> <span id="audNow"></span><span class="pill-clip" id="audClip" hidden>clipping</span></span>
+        <div class="aud-play"><span class="chip" id="audState" role="status">muted</span><button id="btnListen">Listen</button><a href="/dashboard/signin" id="audSign" hidden>Sign in to listen</a></div>
+      </div>
+      <p class="aud-said" id="audSaid" role="status"></p>
+      <p class="cfg-hint aud-note"><span id="audTap"></span> Bar and number: average; white line: highest peak; under it the spectrum, 0&ndash;<span id="audKhz">8</span>&nbsp;kHz. dBFS is how far the converter is driven, not RF power or deviation.</p>
+    </div>
+  </section>
+
+  <section class="panel" id="shortcutPanel" hidden>
+    <h2>Buttons</h2>
+    <div class="shortcuts" id="shortcuts"></div>
+    <p class="cal-result bad" id="shortcutSaid" role="status" hidden></p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Links</h2><button id="btnLinksToggle" class="link-toggle">Show all</button></div>
+    <div id="linkGrid"></div>
+    <div class="toolbar" style="margin-top:10px">
+      <button id="btnPark">Park (TG 0)</button>
+      <button id="btnLock">Lock</button>
+      <button id="btnExclusive">Exclusive</button>
+      <button id="btnSpeakIp">Speak IP</button>
+      <button id="btnVersion">Version</button>
+      <button id="btnMonitors">Monitor list</button>
+      <button id="btnRefresh" class="go">Refresh</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Activity</h2>
+    <div class="log" id="log"></div>
+  </section>
+</div>
+
+<div id="page-system" hidden>
+  <section class="panel">
+    <h2>System &mdash; press PTT on the radio to confirm</h2>
+    <div class="toolbar">
+      <button id="btnRestart" class="warn" disabled>Restart daemon</button>
+      <button id="btnReboot" class="warn" disabled>Reboot Pi</button>
+      <button id="btnPoweroff" class="danger" disabled>Power off</button>
+      <button id="btnLogin" class="go">Log in</button>
+    </div>
+    <div id="pwrBanner" class="pwr-banner" hidden></div>
+  </section>
+
+  <section class="panel" id="settings" hidden>
+    <h2>Settings &mdash; saved to the hotspot</h2>
+    <h3 class="settings-group">Radio</h3>
+    <div class="settings-grid">
+      <label>Band<select id="cfg_band">
+        <option value="auto">Auto</option>
+        <option value="vhf">VHF (2 m)</option>
+        <option value="uhf">UHF (70 cm)</option>
+      </select></label>
+      <label>RX freq (MHz)<input id="cfg_freq_rx" inputmode="decimal" placeholder="434.9250"></label>
+      <label>TX freq (MHz)<input id="cfg_freq_tx" inputmode="decimal" placeholder="434.9250"></label>
+      <label>Bandwidth<select id="cfg_bandwidth">
+        <option value="wide">Wide (25 kHz)</option>
+        <option value="narrow">Narrow (12.5 kHz)</option>
+      </select></label>
+      <label>TX CTCSS<select id="cfg_ctcss_tx"></select></label>
+    </div>
+    <h3 class="settings-group">RX S-meter</h3>
+    <div class="settings-grid">
+      <label>Read for<select id="cfg_smeter_notenna2">
+        <option value="true">Dummy load (NoTenna2)</option>
+        <option value="false">External antenna</option>
+      </select></label>
+      <label>Dummy load: RSSI at 100&nbsp;mW (S1)<input type="number" id="cfg_smeter_rssi_lo" min="0" max="255"></label>
+      <label>Dummy load: RSSI at 5&nbsp;W (S9+40)<input type="number" id="cfg_smeter_rssi_hi" min="0" max="255"></label>
+    </div>
+    <div class="cfg-hint">Dummy load: the meter spans the two RSSI values here (100&nbsp;mW&rarr;S1, 5&nbsp;W&rarr;S9+40). External antenna: RSSI&nbsp;79&rarr;S1 and 100&rarr;S9+60, the scale of a TailChaser simplex station; the two values here are kept, and not used for it. Only what the meter shows changes. Applies immediately &mdash; no restart.</div>
+    <h3 class="settings-group">Node</h3>
+    <div class="settings-grid">
+      <label>Operator<input id="cfg_sysop"></label>
+      <label>Location<input id="cfg_location"></label>
+    </div>
+    <h3 class="settings-group">Audio</h3>
+    <div class="settings-grid">
+      <label class="chk"><input type="checkbox" id="cfg_auto_duck">Auto-duck</label>
+      <label>Auto-duck %<input type="number" id="cfg_auto_duck_pct" min="0" max="100"></label>
+      <label class="chk"><input type="checkbox" id="cfg_roger_beep">Roger beep</label>
+      <label>Roger beep min (s)<input type="number" id="cfg_roger_beep_min_sec" min="0"></label>
+      <label>Output delay (ms)<input type="number" id="cfg_output_delay_ms" min="0"></label>
+      <label>Trim end (ms)<input type="number" id="cfg_trim_end_ms" min="0"></label>
+    </div>
+    <h3 class="settings-group">Dashboard login</h3>
+    <div class="settings-grid">
+      <label>Username<input id="cfg_username" autocomplete="off"></label>
+      <label>Password<input type="password" id="cfg_password" autocomplete="new-password" placeholder="(unchanged)"></label>
+    </div>
+    <div class="toolbar" style="margin-top:12px">
+      <button id="btnSaveCfg" class="go">Save settings</button>
+      <button id="btnReloadCfg">Reload</button>
+    </div>
+    <div class="cfg-hint">Radio + node changes need a <b>Restart</b> (System panel) to take effect.</div>
+    <div id="cfgBanner" class="pwr-banner" hidden></div>
+  </section>
+</div>
+
+<div id="page-links" hidden>
+  <section class="panel" id="links-locked">
+    <h2>Links &mdash; network &amp; slot configuration</h2>
+    <p class="cfg-hint">Log in (System tab &rarr; Log in) to view and edit link settings.</p>
+  </section>
+  <section class="panel" id="links-edit" hidden>
+    <details class="howto">
+      <summary>How links, priority &amp; the slot map work</summary>
+      <div class="howto-body">
+        <p><b>DTMF slot map.</b> Each digit 0–9 is bound to one backend. Over the air you dial
+        <code>*&lt;slot&gt;&lt;tg/node&gt;#</code> to select a talkgroup/node on that link (e.g. <code>*1 745 #</code>
+        for the SvxLink slot). Feature codes are <code>#&lt;code&gt;#</code>. The <b>DTMF</b> tab lists the live map.</p>
+        <p><b>Link priority</b> (the number next to each slot). Higher <b>preempts</b> lower: a higher-priority link
+        cuts into a lower one that's mid-over, and its talker QSYs your selection immediately. <b>Equal never steals</b>
+        (first-come stays); <b>0</b> = no preemption at all.</p>
+        <p><b>Lock vs Exclusive.</b> <b>Soft Lock</b> (<code>*0#</code>) locks the <b>link</b>: it won't preempt to or
+        switch to another network, but on SvxLink the TG still <b>follows QSY</b> within that same reflector (you keep
+        hearing whichever monitored TG is active). <b>Exclusive</b> (<code>#5#</code>) locks the <b>TG + link</b>: fully
+        frozen and immune — no QSY, no preemption, and on SvxLink the monitor set is narrowed to <b>only the locked
+        TG</b> so nothing else is heard. Toggle either code again to release (the <b>lock</b>/<b>excl</b> chips on the
+        Control tab show the state).</p>
+        <p><b>Per-talkgroup priority.</b> Add <code>+</code> marks inside <b>Monitor TGs</b> (e.g. <code>8++,23+,50</code>)
+        to give a single TG its own priority, overriding the link number for that TG only. This works for
+        <b>SvxLink and BrandMeister only</b> — those monitor many TGs at once. <b>AllStar, EchoLink, Fusion and D-STAR</b>
+        each hear one target at a time, so only the <b>link</b> priority applies to them (the <code>+</code> in their
+        monitor list is ignored).</p>
+        <p><b>Add a link:</b> fill in an empty <b>SvxLink</b> reflector, or tick <b>Enabled</b> on a backend.
+        Secrets show <b>••••</b> when set — leave blank to keep, type to change. <span id="linksHowtoRestart">All changes need a <b>Restart</b>.</span></p>
+      </div>
+    </details>
+    <h2>Settings</h2>
+    <div id="setForms"></div>
+    <h2 style="margin-top:16px">Networks</h2>
+    <div id="netForms"></div>
+    <h2 style="margin-top:16px">DTMF slot map <span class="cfg-hint">(*&lt;slot&gt;&lt;tg/node&gt;#) &middot; priority = preempt level</span></h2>
+    <div id="slotForms" data-card="slots"></div>
+    <div class="toolbar" style="margin-top:12px">
+      <button id="btnSaveSlots" class="go">Save slot map</button>
+    </div>
+    <div class="cfg-hint" id="linksHint">Each card has its own <b>Save</b>; this saves the slot map. All link changes are <b>restart-required</b> — press <b>Restart daemon</b> (System tab) to apply.</div>
+    <div id="linksSaid">
+      <div id="linksBanner" class="pwr-banner" role="status" hidden></div>
+      <div id="linksApply" class="pwr-banner" role="status" hidden></div>
+    </div>
+  </section>
+</div>
+
+<div id="page-buttons" hidden>
+  <section class="panel">
+    <h2>Buttons</h2>
+    <p class="cfg-hint">One click on a button selects one talkgroup, module, node or station on one link. They are shown on Control, above the links, for who is signed in.</p>
+    <div id="buttonList"></div>
+  </section>
+  <section class="panel">
+    <h2 id="buttonHead">New button</h2>
+    <form id="buttonForm" autocomplete="off">
+      <div class="settings-grid">
+        <label>Title<input id="btTitle" maxlength="32" placeholder="SVX Repeaters"></label>
+        <label>Link<select id="btLink"></select></label>
+        <label id="btNumberBox" hidden><span id="btNumberFor"></span><input id="btNumber" spellcheck="false"></label>
+      </div>
+      <p class="cfg-hint" id="btFor"></p>
+      <div class="toolbar" style="margin-top:12px"><button class="go" id="btSave" type="submit">Add button</button><button id="btCancel" type="button" hidden>Cancel</button></div>
+    </form>
+    <p class="cfg-hint">A button keeps the link and the number (on EchoLink also a callsign) it was saved with. When that link goes elsewhere, the button says so and does nothing until you change it here: it never goes to another talkgroup by itself. The links have no aliases any more: a button that was made from one and could not be put right says so, and is put right by changing it here. Saving one selects nothing and restarts nothing.</p>
+  </section>
+  <div id="buttonsSaid"><div id="buttonsBanner" class="pwr-banner" role="status" hidden></div></div>
+</div>
+
+<div id="page-dtmf" hidden>
+  <section class="panel">
+    <h2>DTMF reference</h2>
+    <p class="cfg-hint">Dial on the radio keypad. <code>*&lt;slot&gt;&lt;tg/node&gt;#</code> selects a talkgroup / node on the link mapped to that slot; <code>#&lt;code&gt;#</code> runs a feature. This is your node's live map.</p>
+    <div id="dtmfBody"></div>
+  </section>
+</div>
+
+<div id="page-ctcss" hidden>
+  <div id="ctBanner" class="pwr-banner" role="status" hidden></div>
+  <section class="panel">
+    <h2>Tones for talkgroups</h2>
+    <div class="settings-grid one">
+      <label class="chk"><input type="checkbox" id="ctMap" disabled>A tone selects its talkgroup</label>
+    </div>
+    <div class="ct-rows" id="ctRows"></div>
+    <p class="cfg-hint" id="ctNone">No tone stands for a talkgroup yet.</p>
+    <div class="toolbar"><button id="btnCtAdd" type="button" disabled>Add a tone</button></div>
+    <p class="cal-result bad" id="ctWhy" role="status" hidden></p>
+    <div class="ct-exports" role="group" aria-label="Save CTCSS and download">
+      <span>📻 Save and download</span>
+      <button type="button" id="ctChirp" disabled>CHIRP</button>
+      <button type="button" id="ctIcom" disabled>Icom IC-705 / ID-52 / IC-9700</button>
+      <button type="button" id="ctYaesu" disabled>Yaesu FT5D (ADMS-14)</button>
+      <button type="button" id="ctCsv" disabled>CSV</button>
+    </div>
+    <p class="cfg-hint">Give each memory a name of up to 40 characters. The radio files use the first 16 characters. CSV keeps the full name.</p>
+    <p class="cfg-hint">One tone for one talkgroup of one link, the same tone both ways: make a channel on your radio for each, with that tone for transmit and for receive. Key up on such a channel and the hotspot leaves the talkgroup that was on and goes to that one, without a word; what comes from that talkgroup is sent with its tone, so only that channel opens. The tone of the talkgroup that is on already changes nothing. A tone has to be there for about a third of a second before it counts.</p>
+    <p class="cfg-hint">Switched off, no tone selects anything, and all talkgroups use the radio&rsquo;s own tone. The list is kept for when it is switched on again.</p>
+  </section>
+  <section class="panel">
+    <h2>Announcements</h2>
+    <div class="settings-grid one">
+      <label class="chk"><input type="checkbox" id="ctAnnounce" disabled>Announcements are spoken</label>
+      <label class="chk"><input type="checkbox" id="ctAnnFollow" disabled>Use the selected talkgroup&rsquo;s tone</label>
+      <label>Fixed announcement tone<select id="ctAnnTone" disabled></select></label>
+    </div>
+    <p class="cfg-hint">Announcements use the fixed tone unless you choose the selected talkgroup&rsquo;s tone. With that option on, the radio&rsquo;s own tone applies if no talkgroup is selected or it has no mapped tone.</p>
+    <p class="cfg-hint">An announcement mixed with a transmission and the beep at its end keep that transmission&rsquo;s tone. With announcements switched off, nothing is announced at all, in a voice or in Morse.</p>
+  </section>
+  <section class="panel">
+    <h2>The radio&rsquo;s own tone</h2>
+    <dl class="facts">
+      <dt>Tone of the radio</dt><dd id="ctRadioTone"></dd>
+      <dt>Who makes the tones</dt><dd id="ctSoft"></dd>
+    </dl>
+    <p class="cfg-hint">The radio&rsquo;s own tone is TX CTCSS under Radio, Channel. It goes with everything that has no tone of its own here, and when it is set, the hotspot listens only to who sends it, or a tone of the list above.</p>
+    <div class="toolbar" style="margin-top:12px"><button class="go" id="btnCtcss" disabled>Save CTCSS</button></div>
+  </section>
+</div>
+
+<div id="page-radio" hidden>
+  <div id="radioBanner" class="pwr-banner" role="status" hidden></div>
+  <section class="panel">
+    <h2>Receive level</h2>
+    <div class="lvl" id="rxMeter" role="meter" aria-label="Receive level, peak" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" aria-valuetext="no carrier">
+      <div class="lvl-bar"><span class="lvl-rms" id="rxRms"></span><span class="lvl-peak" id="rxPeak"></span></div>
+      <div class="lvl-scale" aria-hidden="true"><span>&minus;60</span><span>&minus;40</span><span>&minus;20</span><span>&minus;12</span><span>0 dBFS</span></div>
+    </div>
+    <p class="lvl-read"><span id="rxRead">no carrier</span> <span class="pill-clip" id="rxClip" hidden>clipping</span></p>
+    <label class="slide">Input gain <output id="inVal" for="inLevel"></output><input type="range" id="inLevel"></label>
+    <div class="toolbar"><button class="go" id="btnInput">Apply input gain</button></div>
+    <p class="cfg-hint">Transmit to this hotspot and talk normally: the loudest syllables belong around &minus;12 to &minus;6 dBFS, and it must never say clipping. dBFS is how far the converter is driven, not the deviation of your signal. The slider does nothing until you apply it.</p>
+    <div class="txtest" id="cal">
+      <p class="cfg-hint">Calibrate sets the input gain for you, once. Press it, then transmit to this hotspot and speak normally into your radio for 20 seconds. It listens at the highest input gain first, so that a soft voice is heard too, and turns it down when you are too loud for that. Nothing is transmitted by the hotspot, and what you say is measured here and goes nowhere. It starts also while the receiver hears something: what comes in then is cut off for the links, and noise alone sets nothing.</p>
+      <div class="cal-run" id="calRun" hidden>
+        <p class="cal-say" id="calSay" role="status"></p>
+        <div class="cal-bar" id="calBar" role="progressbar" aria-label="Calibration" aria-valuemin="0" aria-valuemax="20" aria-valuenow="0"><span id="calDone"></span></div>
+        <p class="lvl-read" id="calLeft"></p>
+      </div>
+      <div class="toolbar"><button class="go" id="btnCal" disabled>Calibrate</button></div>
+      <p class="cal-result" id="calResult" role="status" hidden></p>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Signal meter</h2>
+    <div class="settings-grid one">
+      <label>The S-meter on Control is read for<select id="smProfile"><option value="dummy">Dummy load</option><option value="external">External antenna</option></select></label>
+    </div>
+    <p class="cfg-hint" id="smFor"></p>
+    <div class="toolbar" style="margin-top:12px"><button class="go" id="btnSmeter">Save signal meter</button></div>
+    <p class="cfg-hint">Say here what is connected: the unit does not find out by itself, and it switches nothing. Only what the S-meter shows changes, at once and after a restart too.</p>
+  </section>
+  <section class="panel">
+    <h2>Transmit level</h2>
+    <label class="slide">Output level <output id="outVal" for="outLevel"></output><input type="range" id="outLevel" aria-describedby="outFor"></label>
+    <div class="toolbar"><button class="go" id="btnOutput">Apply output level</button></div>
+    <p class="cfg-hint" id="outFor" hidden></p>
+    <div class="txtest" id="txTest">
+      <label class="chk"><input type="checkbox" id="testReady" disabled>This transmits: the frequency is free, or a dummy load is on</label>
+      <div class="toolbar tones"><button class="danger" id="btnTone" disabled>Send tone</button><button class="danger" id="btnTwoTone" disabled>Send 2 tone</button></div>
+      <p class="tone-say"><span id="testState" role="status"></span> <span id="testLeft" role="timer"></span></p>
+      <p class="cfg-hint">1 kHz, or 700 + 1900 Hz. 5 minutes at most; it also stops when you leave or hide this page, or the channel is needed.</p>
+      <p class="cfg-hint">Nothing else limits it: how warm the module gets is not watched. While it sends, the hotspot hears nobody.</p>
+      <p class="cfg-hint">If the hotspot program is killed, the carrier stays on until it restarts; if it hangs, until somebody restarts it.</p>
+    </div>
+  </section>
+  <section class="panel" id="parrotPanel">
+    <h2>Internal parrot</h2>
+    <p class="tone-say"><span id="parrotState" role="status"></span></p>
+    <div class="toolbar"><button class="go" id="btnParrot" disabled>Arm parrot</button></div>
+    <p class="cfg-hint" id="parrotWhy" hidden></p>
+    <p class="cfg-hint">The same switch as #2# on the radio. Arming it transmits nothing: your next over, 10 seconds at most, is played back on the air when you unkey, and goes to no link. <span id="parrotCodes"></span></p>
+    <p class="cfg-hint">It stays armed until you disarm it, here or on the radio; that also stops a playback. Armed while something is received, that goes on as it was, and the over after it is the one played back. It is armed from the local network only.</p>
+  </section>
+  <section class="panel">
+    <h2>Radio module</h2>
+    <dl class="facts">
+      <dt>Firmware, as the module reports it</dt><dd id="radioFw"></dd>
+      <dt>Hardware model</dt><dd id="radioModel">Unknown. The module tells the name of its firmware and nothing else, and that name is no proof of the hardware.</dd>
+    </dl>
+    <div class="toolbar"><button class="go" id="btnDefaults" disabled aria-controls="defAsk" aria-expanded="false">Restore radio defaults</button></div>
+    <p class="cfg-hint" id="defFor"></p>
+    <div class="def-ask" id="defAsk" role="group" aria-labelledby="defAskHead" hidden>
+      <p class="def-head" id="defAskHead">Restore radio defaults?</p>
+      <p class="def-what" id="defWhat"></p>
+      <p class="cfg-hint" id="defNow"></p>
+      <div class="toolbar"><button class="go" id="btnDefYes">Restore</button><button id="btnDefNo" type="button">Cancel</button></div>
+    </div>
+    <p class="cal-result" id="defResult" role="status" tabindex="-1" hidden></p>
+  </section>
+  <section class="panel">
+    <h2>Channel</h2>
+    <dl class="facts">
+      <dt>Band in use</dt><dd id="bandNow"></dd>
+      <dt>What says so</dt><dd id="bandFrom"></dd>
+    </dl>
+    <p class="cal-result bad" id="bandWarn" hidden></p>
+    <div class="settings-grid">
+      <label>Band<select id="chBand"><option value="auto">Auto</option><option value="uhf">UHF (70 cm)</option><option value="vhf">VHF (2 m)</option></select></label>
+      <label>Receive frequency (MHz)<input id="chRx" inputmode="decimal" autocomplete="off" spellcheck="false"></label>
+      <label>Transmit frequency (MHz)<input id="chTx" inputmode="decimal" autocomplete="off" spellcheck="false"></label>
+      <label>Bandwidth<select id="chWide"><option value="narrow">Narrow (12.5 kHz)</option><option value="wide">Wide (25 kHz)</option></select></label>
+      <label>TX CTCSS<select id="chTone"></select></label>
+    </div>
+    <p class="cfg-hint" id="chanFor"></p>
+    <div class="toolbar" style="margin-top:12px"><button class="go" id="btnChannel">Save channel</button></div>
+    <p class="cfg-hint">The radio changes at once, also while something is received (that is cut off for the links), but not while the hotspot transmits; it keeps it after a restart. Another band is taken only together with frequencies that are in it; choosing a band changes no frequency by itself.</p>
+  </section>
+  <section class="panel" id="sqPanel">
+    <h2>Squelch</h2>
+    <label class="slide">Squelch level <output id="sqVal" for="sqLevel"></output><input type="range" id="sqLevel" min="1" max="8" step="1" value="8"></label>
+    <div class="toolbar"><button class="go" id="btnSquelch">Apply squelch</button></div>
+    <p class="cfg-hint" id="sqFor"></p>
+    <p class="cfg-hint">The radio module&rsquo;s own squelch, from 1 to 8: 1 opens on the weakest signal, 8 only on a clear one, and 8 is what a new unit has. It changes at once, also while something is received (that is cut off for the links), but not while the hotspot transmits, and it is kept after a restart. The frequencies, the bandwidth and the tones stay as they are. Whatever the level, the voice gate keeps noise and tones off the network. The slider does nothing until you apply it.</p>
+  </section>
+</div>
+
+<footer>SmartSPOT control &middot; <span id="fw"></span> &middot; proto <span id="proto"></span></footer>
+
+<script src="app.js"></script>
+</body>
+</html>

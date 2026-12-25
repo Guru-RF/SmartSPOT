@@ -1,0 +1,454 @@
+# SmartSPOT — smartspotd configuration
+#
+# Copy to /etc/smartspotd/smartspotd.conf and edit. Lines starting with
+# '#' or ';' are comments. Frequencies are in MHz. CTCSS is a table index
+# 0..38 (0 = none) OR a tone in Hz (e.g. 88.5).
+
+[reflector]
+# SvxReflector network the hotspot joins. SRV record _svxreflector._tcp.<domain>.
+domain        = be.svx.link
+# Static fallback if SRV lookup fails: "host:port,host:port" ("" = SRV only).
+host          =
+port          = 5300                      # TCP control + UDP audio (same port)
+auth_mode     = cert                      # cert | authkey
+auth_key      =                           # only used when auth_mode = authkey
+username      =                           # authkey login (e.g. N0CALL-T); "" = [node] callsign
+name          =                           # spoken name in announces (e.g. Belgium); "" => "SVX"
+default_tg    = 9990                      # selected TG at boot (9990 = SvxLink echo/parrot test)
+monitor_tgs   = 54, 9990                   # monitored TGs (the selected TG is auto-excluded)
+proto_major   = 3
+proto_minor   = 0
+state_dir     = /var/lib/smartspotd/pki
+tcp_heartbeat_ms = 5000
+udp_heartbeat_ms = 10000
+reconnect_max_ms = 30000
+
+# Additional svxlink reflectors (optional): [reflector2], [reflector3], [reflector4].
+# Same keys as [reflector]. All configured reflectors connect simultaneously and are
+# reached via the [slots] map (e.g. slot 4 -> svxlink2). Leave domain+host empty to
+# disable. A legacy proto-2.0 reflector uses authkey + downgrades automatically; a
+# cert-auth extra reflector needs its OWN state_dir (the primary's PKI is per-node).
+[reflector2]
+domain        =
+host          =                           # e.g. uk.wide.svxlink.uk:35300
+port          = 35300                     # legacy reflectors often use 35300
+auth_mode     = authkey                   # cert | authkey
+auth_key      =                           # keep the secret OUT of version control
+username      =                           # authkey login (e.g. N0CALL-T)
+name          =                           # spoken name in announces (e.g. UK)
+default_tg    = 0
+monitor_tgs   =
+
+[node]
+# REQUIRED. Set to your callsign (cert CN + reflector login). N0CALL is rejected.
+callsign      = N0CALL
+sysop         = N0CALL
+location      = Oostende
+latitude      =                           # POSIX decimal, '.' not ','; omit if no GPS
+longitude     =
+locator       =                           # maidenhead grid (optional)
+cert_email    = me@example.com            # CSR email SAN
+announce_remote_call = false              # speak remote talker callsign on TalkerStart
+# Boot home talkgroup by DTMF slot: "<slot 0-9> <tg-or-node>". The slot is the one
+# you mapped in [slots] (defaults: 1=svxlink, 2=BrandMeister, 3=AllStar, 4=svxlink2).
+# Overrides that network's per-block default_tg/default_node at boot.
+#   default_call = 1 8       # svxlink (slot 1) TG 8
+#   default_call = 2 2061    # BrandMeister (slot 2) TG 2061
+#   default_call = 3 2000    # AllStar (slot 3) node 2000
+#default_call = 1 8
+linger_sec    = 10                        # seconds that a selected or followed (UNLOCKED) TG stays in
+                                          #   focus while nobody talks there, for every network; then the
+                                          #   hotspot goes back to the home TG and monitors all links
+                                          #   again. 0 = nothing is held. On the dashboard: Links,
+                                          #   Settings. *0# (lock) makes the selection stay.
+
+[audio]
+alsa_device   = plughw:0                  # WM8960 card; control card derived as hw:N
+sample_rate   = 16000                     # SvxReflector codec; 48000 = run at 48k (plug resamples)
+period_frames = 320                       # 20 ms @ 16 kHz
+buffer_periods= 4                         # ~80 ms ALSA buffer
+opus_bitrate  = 20000                     # match the reflector codec[] (§15 Q3)
+opus_application = audio                  # audio | voip (match reflector; §15 Q3)
+opus_complexity = 5                       # Pi Zero 2W friendly
+headphone_pct = auto                      # TX drive (DAC->radio): auto = 81% wide / 77% narrow; or 0..100
+capture_pct   = 19                        # RX gain (radio->ADC): per-radio — tune with #09# (input auto-tune)
+emphasis_domain = chip                    # chip | software: read, and nothing depends on it. The SA818 does the
+                                          #   emphasis (filter_emphasis below), and while software CTCSS is in
+                                          #   use the daemon does: 750 us, both ways ([ctcss])
+announce_mode  = voice                    # voice = spoken | cw = Morse (falls back to CW on TTS failure)
+# Voice TTS command. {wav}=output file, {text}=text as an argument (omit {text}
+# to feed the text on stdin, e.g. piper). Empty = built-in pico2wave. Renders are
+# cached on disk (<state_dir-parent>/anncache) so each phrase is synthesised once.
+#   pico2wave (low quality, fast):  pico2wave -l en-US -w {wav} {text}
+#   piper (neural, ~8 s/phrase on a Zero 2W, cached). Not installed by default:
+#   `sudo SMARTSPOT_PIPER=1 ./bootstrap.sh` installs the program without a voice;
+#   put a voice whose terms allow your use at /opt/piper/voice.onnx (with its
+#   voice.onnx.json), then use (--length_scale >1 = slower/clearer speech):
+#     tts_cmd = /opt/piper/piper -m /opt/piper/voice.onnx --length_scale 1.3 -f {wav}
+tts_cmd        =
+announce_lead_ms = 600                    # silence before announcement speech so the RF + the
+                                          #   listener's squelch are up first (don't clip word 1)
+# --- audio polish: suppress dead repeater "alive" openings (mirrors SVXConnect) ---
+roger_beep      = on                      # 800 Hz / 120 ms courtesy beep after a network over
+roger_beep_min_sec = 3                    #   ...only if the over lasted at least this long
+auto_duck       = on                      # hold non-speech network audio (squelch noise / dead
+auto_duck_pct   = 5                        #   carrier) at this % of full; real speech plays full
+output_delay_ms = 100                     # delay network->RF audio: look-ahead for the end-trim
+                                          #   (adds this much RF latency; 0 = disable both)
+trim_end_ms     = 50                       # silence this much squelch tail at over-end — svxlink
+                                          #   only for now (needs a prompt end-of-TX signal)
+announce_min_sec = 3                       # auto-follow TG-ID: only announce the followed talk
+                                          #   group once its over has lasted this long (filters
+                                          #   kerchunks; the matching revert-to-home ID is gated
+                                          #   to match — quiet on both ends). 0 = ID immediately
+announce_mix_pct = 50                      # ...and play that follow-ID mixed UNDER the live feed
+                                          #   at this % (feed stays full; ramps to 100% once the
+                                          #   over ends). Other announces are unaffected (idle)
+tx_filter_chain = on                      # svxlink tap_dynamics_m chain (de-esser/presence/
+                                          #   compressor) on the RF->network (mic) path only. The
+                                          #   network->RF audio and the announce are left untouched.
+                                          #   Band-pass is left to the SA818 SETFILTER; while software
+                                          #   CTCSS is in use the daemon has a 300 Hz high-pass instead.
+voice_gate    = on                        # RF -> network only from where a voice is heard in an
+                                          #   over: no dead carriers, noise, tones or DTMF there.
+                                          #   Digits are decoded all the same
+normalize     = on                        # RF -> network: every over at the same speech level, be the
+                                          #   station weak or strong. The gate, the digits and the
+                                          #   meters hear it as it came in, and so does the parrot
+normalize_target_db   = -20               #   that level, dBFS RMS (-40..-3)
+normalize_max_gain_db = 30                #   a weak station is turned up by this at most (0..40)
+#output_test  = on                        # the Radio page's test tone (1 kHz, or 700 + 1900 Hz),
+                                          #   5 minutes at most. Left out: there for who signed in on
+                                          #   the unit's own network only. on: through the owner's
+                                          #   HTTPS frontend too. off: from nowhere. Only with a dummy
+                                          #   load or a free frequency, and somebody at the unit
+#ti_input     = 33                        # TLV320AIC3204 boards: the input gain, half a dB a step. Left
+                                          #   out = left as the codec's set-up has it
+#ti_lo_gain   = 6                         # TLV320AIC3204 boards: the transmit level, the gain of the
+                                          #   analog line-out driver. A step, not dB: 0 = -6 dB, 1 dB
+                                          #   a step, 6 = 0 dB, 18 = +12 dB and the end. Left out: 6.
+                                          #   At 18 voice is overdriven already, and past it the radio
+                                          #   module compresses instead of deviating further
+#ti_output    = 125                       #   the digital volume of the converter before it. It stays
+                                          #   at 125 (-1.0 dB; half a dB a step), set at every start:
+                                          #   another one here is not followed, and the log says so.
+                                          #   Above 127 (0 dB) it only clips
+#ti_output_max = 139                      #   from before ti_lo_gain: read, and used by nothing
+loopback      = false                     # Phase-0 bench: record on squelch, replay on close
+
+# What goes to the transmitter (TailChaser's names and defaults). Read at the start.
+[tx]
+normalize             = true              # network -> RF: every stream a link gives at one speech level,
+                                          #   [audio] normalize_target_db. Looks 100 ms ahead, so link
+                                          #   audio reaches the transmitter 100 ms later. Not the parrot,
+                                          #   not announcements, beeps or the output test
+normalize_max_gain_db = 15                #   a soft stream is turned up by this at most (0..40). Noise
+                                          #   above -65 dBFS is turned up as speech would be
+limit_db              = 0                 # transmit ceiling in dBFS (-30..0). 0 uses the full 16-bit range.
+                                          #   Speech is limited with room for any software CTCSS tone.
+
+[gpio]
+chip           = auto                     # auto-detect the 40-pin header chip by label
+                                          # (bcm2835 Zero/3, bcm2711 Pi 4, rp1 Pi 5);
+                                          # or set /dev/gpiochip0 etc. explicitly
+# The lines by which the board says what it is, read once at the start: 13 and 6
+# both low = 4th generation, one of them low = 1st to 3rd, none = a board from before
+# the straps, whose other lines say nothing (docs/ARCHITECTURE.md, "Frequency / band").
+# -1 = do not read it
+detect_board_a = 13
+detect_board_b = 6
+detect_uhf     = 5                        #   low = UHF, on all of these
+detect_vhf     = 22                       #   low = VHF on the 4th generation; UHF when 5 is low too.
+                                          #   Not read on revision 6 (TI codec): there 5 alone says it,
+                                          #   high = VHF, and 22 is the external PTT
+detect_vhf_old = 7                        #   low = VHF on the 1st to 3rd, also when 5 is low too
+detect_hipower = 27                       #   4th generation: low = high power (1-2W), else 0.5W; only logged
+
+# ----------------------------------------------------------------------------
+# Radio. A channel in [radio.main] stays as it is written here, whatever the band.
+# On a VHF board write your own there, or take freq_rx and freq_tx out: without them it
+# is 434.9250 MHz, or 145.9250 MHz when the board says VHF or with band = vhf.
+# As it comes: 434.9250 MHz, NARROW, no CTCSS. (An image for the TI codec, revision 6, comes without
+# the two frequencies: the board says its band.)
+#
+# The three settings you usually choose:
+#   bandwidth  -> 0 = narrow (12.5 kHz)  |  1 = wide (25 kHz)
+#   ctcss_tx   -> none  |  <tone in Hz, e.g. 88.5>  |  <table index 0..38>
+#   ctcss_rx   -> none (carrier squelch)  |  <tone in Hz>  |  <index>
+# ----------------------------------------------------------------------------
+[radio.main]
+serial_port   = /dev/serial0              # primary header UART (GPIO14/15); keeps PL011 free for BT
+audio_channel = mono                      # left | right | mono (mono uses Left)
+ptt_line      = 16                        # GPIO16, active-low (matches svxlink "!16")
+ptt_active_low= true
+cos_line      = 12                        # GPIO12 = SA818 SQ pin (squelch gate, matches svxlink "!12")
+cos_active_low= true                      # SA818 SQ is open-drain active-low: pulled LOW when squelch opens
+tx_delay_ms   = 150                       # carrier up -> start TX audio (tune on the RF chain)
+tx_tail_ms    = 100                       # stop TX audio -> carrier down
+rx_gate       = cos                       # cos = squelch-gated, continuous = raw stream
+band          = auto                       # auto | uhf | vhf: the band this radio is for. auto: what the board says
+                                           #   (above), else VHF when the channel below is one, else UHF. A VHF
+                                           #   board from before the straps needs vhf here. Also on the Radio
+                                           #   tab, which takes another band only with a channel that is in it
+freq_rx       = 434.9250                  # the channel, MHz; without these two the one of the band (see above)
+freq_tx       = 434.9250                  # simplex
+bandwidth     = 0                         # 0 = NARROW (12.5 kHz), 1 = wide (25 kHz)
+ctcss_tx      = none                      # TX encode tone: none | <Hz e.g. 88.5> | <index 0..38>
+ctcss_rx      = none                      # RX decode gate: none (carrier squelch) | <Hz> | <index>
+squelch       = 8                         # the module's squelch level, 1..8 (also on the Radio tab); 8 is the
+                                          #   highest: only a clear signal opens it. Left out: 8. 0 = always open
+#freq_min     = 430.0                     # what the Radio page of the setup pages may set;
+#freq_max     = 440.0                     #   without these 144-146 / 430-440, as the board is
+#smeter_notenna2 = true                    # what the dashboard's S-meter is read for (display only; also on
+                                           #   the Radio page): true = dummy load (NoTenna2), false = external
+                                           #   antenna (RSSI 79 = S1, 100 = S9+60, as a TailChaser simplex station)
+#smeter_rssi_lo = 79                       # dummy load: RSSI at 100 mW = S1
+#smeter_rssi_hi = 100                      #   ... and at 5 W = S9+40
+volume        = 1                         # 1..8 chip AF
+filter_emphasis = 0                       # SA818 SETFILTER: 0 = ENABLE the chip filter, 1 = disable
+filter_highpass = 0                        # chip-based filtering (default): leave all three enabled
+filter_lowpass  = 0                        # so the chip shapes the audio (raw passes through software)
+                                          #   While software CTCSS is in use the chip is told 1,1,1 whatever these
+                                          #   three say, and the daemon shapes the voice; they stay as they are here
+
+# ----------------------------------------------------------------------------
+# CTCSS in software (the CTCSS tab sets the map and announcement options)
+# The hotspot makes the sub-audible tone itself in what it transmits and finds it in what it receives:
+# the radio module is set to no tone both ways, whatever ctcss_tx and ctcss_rx above say. Those two
+# are then the radio's own tone, in and out, for everything that has no tone of its own here.
+#   tone.<Hz> = <link> <talkgroup>   a tone of the list (67.0 .. 250.3, the module's own 38) for one
+#                                    talkgroup of one link ([reflector] is svxlink). The same tone both
+#                                    ways: heard for long enough, it stops the talkgroup that is on and
+#                                    selects this one; and this talkgroup is sent with it. So a handheld
+#                                    can have one channel per talkgroup.
+# While there is a tone to make or to find, the module's emphasis, high-pass and low-pass are bypassed: they
+# work on the band the tones are in. The daemon does the emphasis (750 us) and the filters of the voice then,
+# and the tones pass neither way through them.
+# ----------------------------------------------------------------------------
+[ctcss]
+software       = on                       # off: the radio module gets ctcss_tx / ctcss_rx and does it itself; no map
+map            = on                       # off disables tone selection and uses the radio tone for all talkgroups
+announce       = on                       # off: nothing is spoken at all (no announcements, no voice ID)
+announce_follow = off                     # on uses the selected talkgroup's tone for standalone announcements.
+                                          #   With no selection or no mapping it uses the radio's own tone.
+announce_tone  = radio                    # fixed choice when announce_follow is off. radio | none | <Hz e.g. 100.0>
+#level_db      = -16                      # how loud the tone is made, dB under full scale (-40 .. -6)
+                                          #   With a transmit ceiling, up to 40% of its peak is available for the tone.
+#tone.88.5     = svxlink 26
+#tone.100.0    = brandmeister 206
+
+# ----------------------------------------------------------------------------
+# A short data frame under the voice of what the hotspot transmits: its callsign ([node]), the mode and
+# the talkgroup that are on, and the station that is heard. It sits between the highest CTCSS tone and the
+# voice, 260 to 300 Hz, is no tone, and a radio without a decoder hears the voice as before. The format is
+# in docs/SUBAUDIO.md. Off unless it is asked for: take the three # away.
+# While it is on the voice loses what it has below 340 Hz.
+# ----------------------------------------------------------------------------
+#[subaudio]
+#enable        = true
+#level_db      = -30                      # how loud the data is made, RMS, dB under full scale (-45 .. -20)
+
+[dtmf]
+enabled        = true
+tone_length_ms = 200
+inter_digit_ms = 1500
+command_guard_ms = 500                    # hold start-of-over this long before relaying;
+                                          # a DTMF command detected within it is dropped, so
+                                          # TG switching is never heard on the reflector.
+                                          # 0 = forward immediately (no guard). Higher = press
+                                          # the first digit later, but more start-of-over latency.
+flush_on_noncmd= false                    # strict: drop buffered audio on non-command
+# #<code># feature map (table-driven; new features need no code change):
+code.0         = manual_id               # #0#  speak callsign + current TG
+code.1         = mute                    # #1#  mute current/last TG: not followed and not heard,
+                                         #      until #1# there again
+code.2         = parrot                  # #2#  toggle local echo (record over, replay it)
+code.3         = announce_version        # #3#  speak the radio module's firmware version
+code.4         = speak_ip                # #4#  speak local IP
+code.5         = lock_hard               # #5#  HARD lock current/last TG (exclusive:
+                                         #      ignore all other traffic until unlocked)
+code.00        = announce_monitor_list   # #00# speak what every link monitors (monitor_tgs of each)
+# #5#/#1# lock + mute state persist across restarts (state_dir/mutelock).
+# #6# is not used. Before, #1# was the input level auto-tune (tune_input) and #6# the mute: a file
+# that still says so is read as if it said the above. The input level is set on the Radio tab of the
+# dashboard; who wants the auto-tune on the air gives it another code, e.g. code.9 = tune_input.
+
+[slots]
+# DTMF slot -> backend map. *<slot><tg/node># selects it; **<slot><id># is a
+# private/unit call (e.g. BrandMeister). Targets: svxlink ([reflector]),
+# svxlink2/svxlink3/svxlink4 ([reflector2..4]), brandmeister, allstar, dstar,
+# echolink.
+# A trailing '+' raises the link's monitor priority (more '+' = higher).
+# If [slots] is omitted the default below applies.
+1 = svxlink
+2 = brandmeister
+3 = allstar
+4 = svxlink2
+# To use D-STAR ([dstar] below) put it on a slot, e.g.  5 = dstar  (then *5<1/2/3>#
+# selects module A/B/Q). D-STAR shares the one AMBE stick with BrandMeister
+# (mode-switched per over) — both can run together; no second DVstick needed.
+# To use EchoLink ([echolink] below) put it on a slot, e.g.  6 = echolink  (then
+# *6<node># connects to that EchoLink node).
+
+[control]
+socket_path   = /run/smartspotd/ctl.sock
+tcp_compat    = 127.0.0.1:10000           # drop-in sink for the legacy portal ("" to disable)
+state_file    = /run/smartspotd-state.json
+helper_path   = /usr/local/sbin/smartspot-actl
+# --- JSON control/telemetry API (docs/API.md). One TCP port serves BOTH raw
+#     newline-JSON and WebSocket (the server sniffs "GET " for the WS upgrade). ---
+enabled       = off                       # master switch for the API server
+bind          = 127.0.0.1:9999            # host:port; use a tailnet/LAN addr for a remote dashboard
+token         =                           # optional bearer token ("" = LAN/tailnet trust)
+web_root      =                           # serve the dashboard's static files from this dir
+                                          # ("" = API only); then http://<bind>/ is the dashboard
+username      = hotspot                    # dashboard/API login (change these!)
+password      = hotspot                    # clients must auth before any state/command
+
+[brandmeister]
+# BrandMeister DMR over the Homebrew/MMDVM protocol, transcoded by the node's
+# vocoder — by default the software vocoder plugin, no DV stick (see [vocoder]
+# at the end of this file). Activated only when enabled=on AND the vocoder is
+# usable at boot. Selected over the air with *2<tg># (svxlink is *1<tg>#);
+# TX/RX use the [radio.main] frequency.
+enabled      = off
+callsign     =                            # empty = [node] callsign with the -suffix
+                                          #   stripped. MUST match radio_id's RadioID
+                                          #   registration or BM rejects the config.
+radio_id     =                            # voice SOURCE id shown on BM: your registered DMR id
+                                          #   (required when enabled = on)
+node         =                            # repeater/login id; empty = radio_id + "01"
+                                          #   (standard hotspot SSID), e.g. 123456701
+passphrase   =                            # BrandMeister SelfCare hotspot security passphrase
+master_host  = 2061.master.brandmeister.network
+master_port  = 62031
+power        = 1
+color_code   = 1
+height       = 0
+description  = RFGuru Hotspot Beta
+url          =                            # optional web page shown for this hotspot
+slots        = 4                          # RPTC: 1=TS1 2=TS2 3=both 4=simplex
+slot         = 2                          # DMR timeslot toward BM
+private      = off                        # on = private/unit call (e.g. parrot 9990 test)
+software_id  = 20210101                   # identify as an MMDVM client (BM rejects unknown)
+package_id   = MMDVM_MMDVM_HS_Hat
+default_tg   = 206                        # selected BM TG at boot
+monitor_tgs  = 206, 2061                  # for the #00# monitor-list announcement. To
+                                          #   RECEIVE these without keying, set them STATIC
+                                          #   for this hotspot on BrandMeister SelfCare; or
+                                          #   key a TG once (*2<tg>#) to subscribe it dynamically.
+ambe_device  = auto                       # ONLY with [vocoder] backend = hardware (ignored
+                                          #   otherwise). auto = scan for any AMBE stick + remember
+                                          #   its serial across boots. Or pin a path:
+                                          #   /dev/ttyUSB0 or /dev/serial/by-id/usb-FTDI_*-port0
+ambe_baud    = 460800                     # DVstick 30
+tx_level     = 100                        # TX modulation gain %, 100 = unity (lower if BM overmods)
+denoise      = off                        # speex denoise before the vocoder (not yet wired)
+denoise_db   = -12                        # max attenuation (negative dB)
+user_db      = /var/lib/smartspotd/user.csv   # radioid.net user.csv: show the talker
+                                          #   callsign next to the DMR id in the logs ("" = id only).
+                                          #   A 9-digit hotspot id falls back to its 7-digit base.
+user_db_url  = https://radioid.net/static/user.csv  # auto-download user_db at boot when missing
+                                          #   or stale ("" = manual only, e.g. scripts/fetch-users.sh)
+user_db_refresh_days = 7                  # re-download user_db when older than this (0 = never)
+
+[allstar]
+# AllStarLink — this hotspot as a node on the PUBLIC AllStarLink network over
+# IAX2 (analog, PCM/u-law, no vocoder). Connect to a node with *3<node>#. The
+# IAX2 client is built in a later phase; these are the settings it will use.
+enabled       = off
+node          = 68375                     # this hotspot's ASL node number
+callsign      =                           # empty = [node] callsign (must match the
+                                          #   node's AllStarLink registration)
+password      =                           # node IAX secret from the AllStarLink portal
+register_host = register.allstarlink.org  # public ASL registration server
+register_port = 4569                      # IAX2
+bind_port     = 4569                      # fixed local UDP port. For INBOUND reachability
+                                          #   (others connecting to you / the network's
+                                          #   reachability check) forward this UDP port from
+                                          #   the router to this host; outbound (*3<node>#)
+                                          #   works without forwarding.
+default_node  =                           # node to auto-connect at boot (empty = none)
+
+[dstar]
+# D-STAR via a DCS/XLX reflector (UDP 30051), transcoded through the SAME AMBE
+# stick as [brandmeister] — shared and mode-switched per active over, so both
+# can run at once (no second DVstick needed).
+# Put it on a DTMF slot in [slots] (e.g. 4 = dstar); then *4<n># picks a module:
+#   1 -> A (worldwide)   2 -> B (default)   3 -> Q (QO-100)
+enabled       = off
+dstar_host    = dcs011.xreflector.net     # reflector host / IP
+dstar_port    = 30051
+dstar_reflector = DCS011                   # reflector callsign on the wire (DCS011/XLX011)
+dstar_module  = B                          # default reflector module (B = Vlaams)
+dstar_local_module = B                     # our node module (RPT1); default = dstar_module
+dstar_callsign =                           # D-STAR node callsign (RPT1/MY); empty = [node] callsign
+dstar_my_suffix = RFGU                      # optional 4-char MY2 suffix
+default_tg    = 2                          # boot/revert module as a number (1=A 2=B 3=Q)
+ambe_device   = auto                       # only with [vocoder] backend = hardware: "auto" or a path
+ambe_baud     = 460800
+tx_level      = 100                        # TX modulation level, % (0/100 = unity)
+noise_suppress = off                       # AMBE-3000 built-in noise suppressor (hardware stick only)
+
+[echolink]
+# EchoLink (VoIP, GSM 06.10 over RTP). Directory on TCP 5200; audio on UDP 5198,
+# control on 5199. Put it on a DTMF slot (e.g. 6 = echolink); then *6<node>#
+# connects to an EchoLink node. Outbound works through NAT unaided; to ACCEPT
+# inbound connections forward UDP 5198+5199 to this host (no proxy on a real
+# public IP). Needs a VALIDATED EchoLink callsign/account. See docs/REQUIREMENTS.md.
+enabled        = off
+callsign       =                           # EchoLink callsign incl. suffix, e.g. N0CALL-L; empty = [node] callsign
+password       =                           # EchoLink account password
+name           = SmartSPOT             # operator name (sent in the SDES NAME)
+description    =                            # directory/status text (<=27 chars)
+directory_host = servers.echolink.org
+directory_port = 5200
+bind_port      = 5198                       # local UDP audio port; control = bind_port+1 (5199)
+allow_inbound  = on                         # accept inbound connections (ring RF)
+default_node   = 0                          # node to auto-connect at boot (0 = none)
+default_call   =                            # OR a callsign to auto-connect, resolved via the directory (e.g. ON0WV-R2)
+# A station by its callsign (resolved via the directory): a button on the
+# dashboard's Buttons tab. The aliases of before (alias = <code> <callsign>) are
+# retired: *6<n># is node n.
+
+[fusion]
+# YSF / Yaesu System Fusion (C4FM, DN/V-D mode 2) on a YSFReflector (UDP 42000),
+# transcoded through the SAME AMBE stick as [brandmeister]/[dstar] (no second
+# DVstick). Put it on a DTMF slot (e.g. 7 = fusion); *7<room># selects a ROOM
+# (sent to the reflector via the YSFO options packet — pa7lim/OpenSpot style).
+enabled        = off
+host           = europelink.pa7lim.nl
+port           = 42000
+callsign       =                            # node callsign; empty = [node] callsign
+name           =                            # spoken alias for announces; empty = host label (europelink.pa7lim.nl -> "europelink")
+default_tg     = none                       # boot/revert room: none = parked/silent; 0 = WORLD; <n> = room n
+ambe_device    = auto                       # only with [vocoder] backend = hardware: "auto" or a path
+ambe_baud      = 460800
+tx_level       = 100                        # TX modulation level, % (0/100 = unity)
+
+# A SECOND Fusion reflector (optional): [fusion2], same keys, on its own slot
+# (e.g. 8 = fusion2). Uses the same vocoder. e.g.:
+#[fusion2]
+#enabled        = on
+#host           = worldlink.pa7lim.nl
+#default_tg     = 10
+
+# Which vocoder the three digital-voice modes above use. You do not need this
+# section: without it (and in every config written before it existed) the
+# daemon uses the software vocoder plugin installed next to it, and NO DV stick
+# is needed, looked for or opened — the ambe_device / ambe_baud keys above are
+# then ignored. `smartspotd -V` tells you whether the plugin is in place and
+# passed its self-tests. If it is missing or turned away, the digital modes stay
+# off (with a log line saying why) and the analog modes carry on; the daemon
+# never falls back to a stick on its own.
+# Rollback to a DVSI stick is a manual choice: uncomment the two lines below.
+# Read docs/VOCODER.md (what was and was not tested, licences, patents). This
+# section can only be changed in this file, never over the control API.
+#[vocoder]
+#backend        = hardware                  # software (default) | hardware | software,hardware | hardware,software
+#plugin         =                           # default: the plugin installed with the daemon
+#                                           #   (/usr/local/lib/smartspotd/smartspot-vocoder-mbelib-neo.so);
+#                                           #   another: absolute path, root-owned, not writable by others
+
+[log]
+level          = info                     # error | warn | info | debug

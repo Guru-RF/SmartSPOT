@@ -1,0 +1,17 @@
+[Unit]
+Description=SmartSPOT first-boot self-install
+Documentation=https://github.com/Guru-RF/SmartSPOT
+After=network-online.target
+Wants=network-online.target
+# Run only until the bootstrap has completed once (firstboot.sh writes this).
+ConditionPathExists=!/var/lib/smartspot/.firstboot-done
+
+[Service]
+Type=oneshot
+ExecStart=/opt/smartspot/firstboot.sh
+RemainAfterExit=no
+# A first install on a Pi Zero 2W (apt + WM8960 DKMS build + compile) is slow.
+TimeoutStartSec=2400
+
+[Install]
+WantedBy=multi-user.target

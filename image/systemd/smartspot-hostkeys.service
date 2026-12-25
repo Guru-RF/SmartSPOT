@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# The image has no SSH host keys: every unit makes its own. Raspberry Pi OS
+# does that on the first boot (regenerate_ssh_host_keys.service) and
+# smartspot-helper does it before it switches the SSH server on. This is for
+# whatever is left: a unit that has none when the SSH server is about to start.
+[Unit]
+Description=SmartSPOT: SSH host keys of this unit's own, if it has none
+Documentation=file:///usr/share/doc/smartspot/README.md
+ConditionPathExists=!/etc/ssh/ssh_host_ed25519_key
+ConditionFileIsExecutable=/usr/bin/ssh-keygen
+After=regenerate_ssh_host_keys.service
+Before=ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A
+
+[Install]
+WantedBy=multi-user.target

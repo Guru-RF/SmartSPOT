@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SmartSPOT: the tests, on every push and pull request. Read-only rights, no secret, no credentials kept by the
+# checkout, every action pinned by its commit. Nothing is uploaded and nothing is published.
+# What is tested and why: image/release/README.md ("GitHub Actions").
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: image/ tests, shellcheck, the release matrix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out, keeping no credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Rootless podman
+        run: image/release/runner-setup --tools
+      - name: The suites that start nothing, here
+        run: image/tests/run --quick
+      - name: Every suite, in the tests container without a network
+        run: image/tests/run
+      - name: shellcheck
+        run: image/tests/run --lint
+      - name: The four images and the settings build.sh refuses (nothing is built)
+        run: |
+          set -o pipefail
+          image/release/plan-all | tee -a "$GITHUB_STEP_SUMMARY"
+
+  program:
+    name: smartspotd and its tests, vocoder ${{ matrix.vocoder }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        vocoder: [mbelib-neo, none]
+    steps:
+      - name: Check out, keeping no credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rootless podman
+        run: image/release/runner-setup --tools
+      # in the pinned Debian of the image builds (libgpiod 2), as an unprivileged user; the plugin's two trees
+      # from their pinned archives, by their digests
+      - name: make, make test, make test-web
+        env:
+          VOCODER: ${{ matrix.vocoder }}
+        run: .github/scripts/program-tests "$VOCODER"
+
+  workflows:
+    name: actionlint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out, keeping no credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint 1.7.12, by its digest
+        env:
+          URL: https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          curl -fsSL --retry 3 --proto '=https' -o "$RUNNER_TEMP/actionlint.tar.gz" "$URL"
+          echo "$SHA256  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color

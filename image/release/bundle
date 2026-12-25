@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# SmartSPOT: everything that has to go with an image when it is handed out, put next to it and checked.
+#
+#   image/release/bundle DIR/NAME.img.xz
+#
+# Reads the image (read-only, in the builder container, as image/verify does) and what build.sh wrote next
+# to it (NAME.manifest.txt, NAME.inventory.json, NAME.sources/), and writes DIR/NAME.bundle/:
+#
+#   NAME.manifest.txt             the build's manifest
+#   inventory.json                every package of the image, its source package and version (the build's)
+#   inventory-of-the-image.json   the same, read back from the image now (they have to agree)
+#   sources/                      every source package at exactly its version (sources.json: from where,
+#                                 checked how), and sources/go/: the Go modules of the image's Go programs
+#   build-sources/                the source of what the build compiled itself, and RECIPE.txt
+#   notices/                      the copyright file of every package, the firmware's licence, the parts'
+#   goinfo.json, gomods.json      the Go programs and their modules
+#   sbom.spdx.json                SPDX 2.3
+#   SHA256SUMS, check.txt         every file's digest; what compliance.py check found
+#
+# Exit status 0 only when compliance.py check finds everything there. Nothing in it says the image may be
+# handed out: image/release/eligible does, from image/release/gates.conf.
+#
+# Network: the public archives the image's apt names, snapshot.debian.org, proxy.golang.org, and
+# raw.githubusercontent.com for the Go standard library's licence (image/release/compliance.py). Nothing is
+# uploaded.
+#
+#   SMARTSPOT_WORK=image/work     where the image is unpacked (about 5 GB, removed afterwards), and
+#                                 compliance-cache/, what was fetched, by digest, kept for the next bundle
+#   SMARTSPOT_COMPLIANCE=         the container it runs in (default: the compliance stage of
+#                                 image/builder/Containerfile, built here when it is not there)
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+IMAGE_DIR=$(dirname "$HERE")
+SRC=$(dirname "$IMAGE_DIR")
+# shellcheck source=../pins.conf
+. "$IMAGE_DIR/pins.conf"
+die() { printf 'bundle: %s\n' "$*" >&2; exit 1; }
+
+if [ "${SMARTSPOT_IN_CONTAINER:-}" != 1 ]; then
+    [ $# = 1 ] || { sed -n '5,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2; }
+    img=$(realpath "$1")
+    [ -f "$img" ] && [[ $img == *.img.xz ]] || die "$1 is not an .img.xz file"
+    name=$(basename "$img" .img.xz)
+    dir=$(dirname "$img")
+    for f in "$name.manifest.txt" "$name.inventory.json" "$name.sources/RECIPE.txt" "$name.img.xz.sha256"; do
+        [ -e "$dir/$f" ] || die "$dir/$f is not there (build.sh writes it next to the image)"
+    done
+    command -v podman >/dev/null || die "podman is not installed"
+    case $(uname -m) in aarch64 | arm64) base=$PIN_BUILDER_BASE_ARM64 ;; *) base=$PIN_BUILDER_BASE_AMD64 ;; esac
+    builder=${SMARTSPOT_COMPLIANCE:-localhost/smartspot-image-compliance:$( { printf '%s\n' "$base"; cat "$IMAGE_DIR/builder/Containerfile"; } | sha256sum | cut -c1-12)}
+    if ! podman image exists "$builder"; then
+        [ -z "${SMARTSPOT_COMPLIANCE:-}" ] || die "the container $builder is not here"
+        printf 'bundle: making the container %s\n' "$builder"
+        podman build --quiet --target compliance --build-arg BASE="$base" -t "$builder" \
+            -f "$IMAGE_DIR/builder/Containerfile" "$IMAGE_DIR/builder" >/dev/null || die "the container could not be made"
+    fi
+    work=${SMARTSPOT_WORK:-$IMAGE_DIR/work}
+    mkdir -p "$work/bundle-$name" "$work/compliance-cache"
+    exec podman run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt label=disable \
+        -v "$SRC:/src:ro" -v "$work/bundle-$name:/work" -v "$work/compliance-cache:/cache" -v "$dir:/out" \
+        -e SMARTSPOT_IN_CONTAINER=1 -e B_NAME="$name" "$builder" /src/image/release/bundle
+fi
+
+# ---- in the container ------------------------------------------------------------------------------
+W=/work
+C="python3 -I -B /src/image/release/compliance.py"
+cleanup() {
+    if mountpoint -q $W/mnt 2>/dev/null; then umount $W/mnt 2>/dev/null || umount -l $W/mnt 2>/dev/null || true; fi
+    n=0; while pgrep -x fuse2fs >/dev/null 2>&1 && [ $n -lt 100 ]; do sleep 0.2; n=$((n + 1)); done
+    rm -rf "${W:?}/disk.img" "${W:?}/p1.fat" "${W:?}/root.ext4" "${W:?}/fw" "${W:?}/mnt" "${W:?}/keyrings"
+}
+trap cleanup EXIT
+cleanup; mkdir -p $W/mnt $W/fw $W/keyrings
+img=/out/$B_NAME.img.xz
+B=/out/$B_NAME.bundle
+printf 'bundle of %s\n' "$B_NAME"
+[ "$(sha256sum "$img" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$img.sha256")" ] || die "the image is not the one of its .sha256"
+
+xz -dc "$img" >$W/disk.img
+mapfile -t parts < <(sfdisk -d $W/disk.img | grep -E '^[^ ]+[0-9] *: *start=')
+[ "${#parts[@]}" = 2 ] || die "the image does not have two partitions"
+field() { printf '%s\n' "$1" | sed -n "s/.*[ ,]$2= *\([0-9a-fx]*\).*/\1/p"; }
+s1=$(field "${parts[0]}" start); z1=$(field "${parts[0]}" size); s2=$(field "${parts[1]}" start); z2=$(field "${parts[1]}" size)
+dd if=$W/disk.img of=$W/p1.fat bs=1M iflag=skip_bytes,count_bytes skip=$((s1 * 512)) count=$((z1 * 512)) status=none
+dd if=$W/disk.img of=$W/root.ext4 bs=1M iflag=skip_bytes,count_bytes skip=$((s2 * 512)) count=$((z2 * 512)) conv=sparse status=none
+rm -f $W/disk.img
+mcopy -s -p -m -Q -i $W/p1.fat '::*' $W/fw/ || die "the firmware partition cannot be read"
+fuse2fs -o ro,allow_other $W/root.ext4 $W/mnt >/dev/null || die "fuse2fs cannot open the root filesystem"
+mountpoint -q $W/mnt || die "the root filesystem is not mounted"
+
+rm -rf "$B.new"
+mkdir -p "$B.new/sources" "$B.new/notices" "$B.new/build-sources"
+cp "/out/$B_NAME.manifest.txt" "$B.new/"
+cp "/out/$B_NAME.inventory.json" "$B.new/inventory.json"
+cp -r "/out/$B_NAME.sources/." "$B.new/build-sources/"
+(cd "$B.new/build-sources" && sha256sum --check --quiet --strict SHA256SUMS) || die "$B_NAME.sources/ is not as its SHA256SUMS says"
+
+echo "== the image read back"
+$C inventory --root $W/mnt --out "$B.new/inventory-of-the-image.json"
+# the keyrings apt of the image checks its archives with: from the image itself
+python3 -I -c '
+import json, os, shutil, sys
+sys.path.insert(0, "/src/image/release")
+import compliance
+inv = json.load(open(sys.argv[1]))
+for r in inv["apt_sources"]:
+    if r["signed_by"]:
+        src = compliance.inside(sys.argv[2], r["signed_by"])
+        if src and os.path.isfile(src):
+            shutil.copyfile(src, os.path.join(sys.argv[3], os.path.basename(r["signed_by"])))
+' "$B.new/inventory.json" $W/mnt $W/keyrings
+ls $W/keyrings | sed 's/^/  keyring: /'
+rc=0
+echo "== the source packages"
+$C sources --inventory "$B.new/inventory.json" --keyrings $W/keyrings --out "$B.new/sources" --cache /cache || rc=1
+echo "== the Go programs and their modules"
+$C goinfo --root $W/mnt --out "$B.new/goinfo.json"
+$C gomods --goinfo "$B.new/goinfo.json" --out "$B.new" --cache /cache || rc=1
+echo "== the notices"
+$C notices --root $W/mnt --firmware $W/fw --inventory "$B.new/inventory.json" --gomods "$B.new/gomods.json" --out "$B.new/notices" || rc=1
+$C sbom --bundle "$B.new" --name "$B_NAME" --out "$B.new/sbom.spdx.json"
+$C sums --bundle "$B.new"
+echo "== the check"
+set +e
+$C check --bundle "$B.new" | tee "$B.new/check.txt"
+ok=${PIPESTATUS[0]}
+set -e
+(cd "$B.new" && sha256sum check.txt >>SHA256SUMS)
+rm -rf "$B"
+mv "$B.new" "$B"
+printf '\nbundle: %s (%s)\n' "$B" "$(du -sh "$B" | cut -f1)"
+[ "$ok" = 0 ] && [ "$rc" = 0 ]

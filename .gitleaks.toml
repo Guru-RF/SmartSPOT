@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# gitleaks: the default rules, and the made-up values of the tests that they take for secrets. Each line below is
+# one fixed value in one file; nothing is allowed by a rule's name or for a whole path. `gitleaks dir .` and
+# `gitleaks git .` read this file by themselves.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Made-up values in the tests, and one digest of a pinned download"
+regexTarget = "match"
+regexes = [
+    # base64 of "smartspot-rig-12", "smartspot-parrot" and "smartspot-setup-": made-up keys of the tests
+    '''c21hcnRzcG90LXJpZy0xMg==''',
+    '''c21hcnRzcG90LXBhcnJvdA==''',
+    '''c21hcnRzcG90LXNldHVwLQ==''',
+    # base64 of "the sample nonce" (image/tests/test_dash.py)
+    '''dGhlIHNhbXBsZSBub25jZQ==''',
+    # a made-up value that has to be refused (image/tests/test_power.py)
+    '''0123456789abcde''',
+    # the sha256 of Tailscale's public archive key, a pinned download (image/pins.conf)
+    '''3e03dacf222698c60b8e2f990b809ca1b3e104de127767864284e6c228f1fb39''',
+    # private-key headers around filler, which image/verify has to find in an image (image/tests/test_payload.py)
+    '''BEGIN OPENSSH PRIVATE KEY-----\\n" \+ "b3Blbn" \* 11''',
+    '''BEGIN OPENSSH PRIVATE KEY-----\\n\\0-----END OPENSSH PRIVATE KEY''',
+]
