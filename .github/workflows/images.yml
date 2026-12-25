@@ -188,6 +188,8 @@ jobs:
           pattern: image-*
           path: ${{ env.SMARTSPOT_SCRATCH }}/got
           digest-mismatch: error
+      - name: The builder container (image/verify opens the image in it)
+        run: image/build.sh --builder
       - name: Check each again
         run: |
           got=$SMARTSPOT_SCRATCH/got

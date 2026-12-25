@@ -8,6 +8,7 @@
 #   image/build.sh                  the image for everybody
 #   image/build.sh --fetch-only     get and check the pinned inputs, build nothing
 #   image/build.sh --plan           check the settings and say what would be built (key=value lines), nothing else
+#   image/build.sh --builder        build only the container image/verify opens an image in, nothing else
 #
 # It takes the pinned Raspberry Pi OS Lite (64-bit, Debian 13 "Trixie"; pins.conf),
 # builds and installs SmartSPOT in it from this source tree (customize.sh, which
@@ -288,15 +289,18 @@ resolve_version() {
 }
 
 host_main() {
-    local fetch_only=0 plan=0 arch base builder tag f
+    local fetch_only=0 plan=0 builder_only=0 arch base builder tag f
     case ${1:-} in
     "") ;;
     --fetch-only) fetch_only=1 ;;
     --plan) plan=1 ;;
-    *) sed -n '5,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    --builder) builder_only=1 ;;
+    *) sed -n '5,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
     esac
-    check_settings
-    resolve_version
+    if [ "$builder_only" != 1 ]; then
+        check_settings
+        resolve_version
+    fi
     if [ "$plan" = 1 ]; then
         printf 'build=%s\nversion=%s\nname=%s\ntarget=%s\nprofile=%s\nvocoder=%s\n' "$([ "$RELEASE" = 1 ] && echo release || echo test)" \
             "$VERSION" "$(image_name)" "$TARGET" "$PROFILE" "$([ "$PROFILE" = bench ] && echo bench-given || echo "$VOCODER")"
@@ -323,7 +327,11 @@ host_main() {
         ;;
     *) die "this builds on x86_64 or arm64 machines, not on $arch" ;;
     esac
-    info "$arch, $(podman --version), SmartSPOT $VERSION ($([ "$RELEASE" = 1 ] && echo release || echo test build)), profile $PROFILE, target $TARGET, vocoder $VOCODER, voice $VOICE"
+    if [ "$builder_only" = 1 ]; then
+        info "$arch, $(podman --version); the builder container only"
+    else
+        info "$arch, $(podman --version), SmartSPOT $VERSION ($([ "$RELEASE" = 1 ] && echo release || echo test build)), profile $PROFILE, target $TARGET, vocoder $VOCODER, voice $VOICE"
+    fi
 
     step "The builder container"
     builder=${SMARTSPOT_BUILDER:-}
@@ -340,6 +348,9 @@ host_main() {
         fi
     else
         info "$builder (given)"
+    fi
+    if [ "$builder_only" = 1 ]; then
+        return 0
     fi
 
     mkdir -p "$WORK" "$OUT"
