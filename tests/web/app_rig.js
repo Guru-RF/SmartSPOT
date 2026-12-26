@@ -56,7 +56,8 @@ class Clock {
    in hundredths]), the output, and the microphone. W is what became of them, and how they shall be. */
 const TOC = 0x48;                                  /* the first byte of a packet of 20 ms, mono, 16 kHz */
 function sounds(clock) {
-  const W = { toc: TOC, coders: [], decoders: [], secure: true, refuse: '', noOpus: false, wanted: null, track: null, modules: [], nodes: [], outputs: [] };
+  const W = { toc: TOC, coders: [], decoders: [], secure: true, refuse: '', noOpus: false, wanted: null, track: null, modules: [], nodes: [], outputs: [],
+              captures: 0, bins: [], branches: [] };
   class AudioData {
     constructor(o) { Object.assign(this, o); this.data = Float32Array.from(o.data); }
     close() { this.closed = true; }
@@ -84,10 +85,16 @@ function sounds(clock) {
     resume() { this.state = 'running'; return Promise.resolve(); }
     createBuffer(ch, n, rate) { const d = new Float32Array(n); return { ch, n, rate, d, copyToChannel: (x) => d.set(x) }; }
     createBufferSource() { const o = this, s = { stopped: false, connect: (x) => { s.to = x; }, disconnect: () => { s.to = null; }, start: (at) => { s.at = at; o.played.push(s); }, stop: () => { s.stopped = true; } }; return s; }
-    createMediaStreamSource(stream) { return { stream, connect: (x) => x }; }
+    createMediaStreamSource(stream) { return { stream, connect: (x) => { W.branches.push(x); return x; } }; }
+    createAnalyser() {
+      return {
+        get frequencyBinCount() { return this.fftSize / 2; },
+        getFloatFrequencyData(to) { to.fill(-Infinity); to.set(W.bins); },
+      };
+    }
   }
   const devices = { getUserMedia: (c) => {
-    W.wanted = c;
+    W.wanted = c; W.captures++;
     if (W.refuse) return Promise.reject(Object.assign(new Error('x'), { name: W.refuse }));
     W.track = { enabled: true, stopped: false, stop() { this.stopped = true; } };
     return Promise.resolve({ getAudioTracks: () => [W.track], getTracks: () => [W.track] });

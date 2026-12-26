@@ -11,12 +11,14 @@
 [hidden] { display: none !important; }
 html { background: var(--bg); }
 body {
-  margin: 0 auto; max-width: 30rem; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+  margin: 0 auto; max-width: 30rem; height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden;
   padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
   background: var(--bg); color: var(--text); font: 16px/1.45 var(--sans); font-variant-numeric: slashed-zero tabular-nums;
   -webkit-text-size-adjust: 100%;
 }
-main { flex: 1; }
+#top { flex: none; position: sticky; top: 0; }
+main { flex: 1; min-height: 0; overflow-y: auto; }
+#work .row:first-child { margin-top: 0; }
 h2 { margin: 0 0 8px; font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 p { margin: 0; }
 a { color: var(--amber); }
@@ -70,7 +72,7 @@ button:disabled, select:disabled, input:disabled { opacity: .5; cursor: default;
 
 /* The radio's S scale, average audio level and 0–8 kHz spectrum. */
 .meter {
-  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 8px; margin: 10px 0;
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 8px; margin-top: 10px;
   color: var(--muted); font: .75rem var(--mono);
 }
 #smeterVal, #audRead { min-width: 11ch; text-align: right; color: var(--text); }
@@ -81,7 +83,7 @@ button:disabled, select:disabled, input:disabled { opacity: .5; cursor: default;
 #smeter .on:nth-child(n+5) { background: var(--amber); }
 #smeter .on:nth-child(n+10) { background: var(--red); }
 #audRms { width: 0; border-radius: inherit; }
-.plot { grid-column: 1 / -1; position: relative; height: 66px; margin-top: 3px; background: var(--bg); font-size: 10px; }
+.plot { grid-column: 1 / -1; position: relative; overflow: hidden; height: 66px; margin-top: 3px; background: var(--bg); font-size: 10px; }
 .marks, #bands { display: flex; position: absolute; inset: 0; }
 .marks span { width: 12.5%; border-left: 1px solid var(--line); padding: 2px; }
 .marks span:first-child { margin-left: 3.75%; width: 8.75%; }
@@ -92,7 +94,7 @@ button:disabled, select:disabled, input:disabled { opacity: .5; cursor: default;
 #bands span { flex: 1; background: var(--amber); }
 
 /* the key */
-footer { position: sticky; bottom: 0; margin: 0 -12px; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 14px); }
+footer { flex: none; padding: 8px 0 max(8px, env(safe-area-inset-bottom)); }
 .ptt {
   display: block; width: 100%; min-height: 96px; border-radius: 18px; font-size: 1.25rem; line-height: 1.3;
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
@@ -105,8 +107,34 @@ footer { position: sticky; bottom: 0; margin: 0 -12px; padding: 8px 12px max(8px
 .ptt[data-state=talking] { background: var(--red); border-color: var(--red); color: #14171c; }
 .ptt[data-state=asking], .ptt[data-state=ending] { border-color: var(--amber); }
 .ptt[data-state=refused] { background: var(--redbg); border-color: var(--red); color: var(--red); }
-.level { height: 5px; margin: 0 18px 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.level span { display: block; width: 100%; height: 100%; background: var(--green); transform: scaleX(0); transform-origin: left; }
 #pttNote { min-height: 1.45em; margin-top: 4px; text-align: center; }
 
 @media (min-width: 700px) { body { font-size: 15px; } .ptt { min-height: 84px; } }
+@media (max-height: 540px) {
+  header { margin: 0 0 4px; }
+  #monitor { padding: 6px 10px; margin-bottom: 5px; }
+  .now { display: grid; gap: 0; }
+  .sel, .talker, #pttNote { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; }
+  .meter { margin-top: 4px; gap: 2px 6px; }
+  .plot { height: 42px; }
+  .ptt { min-height: 60px; padding: 4px; font-size: 1rem; }
+  footer { padding-top: 4px; }
+  #pttNote:empty { display: none; }
+}
+@media (max-height: 380px) {
+  body { padding-top: max(4px, env(safe-area-inset-top)); }
+  header { gap: 5px; font-size: .75rem; }
+  header img { width: 22px; height: 22px; }
+  .wordmark { font-size: 1rem; }
+  .tag { margin: 0; font-size: .5rem; }
+  .conn { display: inline; margin-left: 6px; font-size: .7rem; }
+  #monitor { padding: 3px 8px; margin-bottom: 3px; }
+  .now { display: flex; flex-wrap: nowrap; gap: 8px; }
+  .sel, .talker { font-size: .75rem; }
+  .meter { margin-top: 2px; font-size: .7rem; }
+  .plot { height: 36px; margin: 0; }
+  .ptt { min-height: 44px; padding: 2px; }
+  #pttMore { display: inline; margin-left: 5px; }
+  #pttMode { margin-top: 1px; }
+  #pttNote { font-size: .75rem; margin-top: 1px; }
+}

@@ -96,7 +96,7 @@ const daemon = {
 /* ---- signing in, and the connection ---- */
 function show(what) {
   $('signin').hidden = what !== 'signin';
-  $('work').hidden = $('foot').hidden = what !== 'work';
+  $('monitor').hidden = $('work').hidden = $('foot').hidden = what !== 'work';
 }
 function conn(t, how) { text('connText', t); $('dot').className = 'dot ' + (how || ''); }
 
@@ -167,7 +167,7 @@ function enter() {
     if (!ok) { signIn(); return; }
     up = true; wait = 1000;
     show('work'); conn('connected', 'ok');
-    links(); loadButtons(); session();
+    links(); loadButtons(); askMeter(); session();
   });
 }
 function down() {                                  /* nothing stays here as if it were so now */
@@ -176,7 +176,7 @@ function down() {                                  /* nothing stays here as if i
   asked.forEach((done) => done({ ok: false, error: 'the connection was lost' }));
   clearTimeout(soundAgain);
   if (ears) ears.hush();
-  key.ready(false, 'No connection'); links(); signal(); audio();
+  key.ready(false, 'No connection'); links(); signal(); stopMeter();
 }
 
 /* ---- the state of the hotspot ---- */
@@ -194,12 +194,7 @@ function event(m) {
         signal();
       }
       break;
-    case 'level': audio(m.carrier ? m : null); break;
-    case 'meter': {
-      const side = m.out && m.out.state === 'ok' ? m.out : m.in;
-      audio(side && side.state === 'ok' ? side : null, m.rate);
-      break;
-    }
+    case 'meter': receiveMeter(m); break;
     case 'lock':
       if (S && (m.kind === 'soft' || m.kind === 'hard')) {
         const sel = S.engine.selected, l = S.links.find((x) => x.slot === m.slot);
@@ -351,7 +346,7 @@ function shortcuts() {
   }));
 }
 
-/* ---- the dashboard's S scale, and only the audio readings that come on this socket ---- */
+/* ---- radio signal strength, received audio and the local microphone ---- */
 const segments = Array.from({ length: 15 }, () => document.createElement('span'));
 $('smeter').replaceChildren(...segments);
 function signal() {
@@ -365,21 +360,46 @@ function signal() {
   segments.forEach((s, i) => s.classList.toggle('on', i < n));
   text('smeterVal', live ? (n <= 9 ? 'S' + n : 'S9+' + (n - 9) * 10) + ' · ' + v : '—');
 }
-let stale = null;
-function audio(side, rate) {
+/* The subscription lasts five seconds. The echoed clock lets us discard a delayed reading
+   and count only the rest of its lifetime after it arrives. */
+let renewMeter = null, stale = null, showingMic = false;
+const FRESH = 1000;
+function askMeter() {
+  clearTimeout(renewMeter);
+  if (!up || document.hidden) return;
+  sendRaw({ id: 'meter', cmd: 'meter', t: Math.round(performance.now()) });
+  renewMeter = setTimeout(askMeter, 2000);
+}
+function stopMeter() {
+  clearTimeout(renewMeter);
+  audio();
+}
+function receiveMeter(m) {
+  if (!up || document.hidden || showingMic) return;
+  const age = Math.max(0, performance.now() - m.t - m.dt);
+  if (!(age < FRESH)) return;
+  if (m.in && m.in.state === 'ok') audio(m.in, m.rate, FRESH - age);
+  else audio();
+}
+let bars = [];
+function audio(side, rate, lifetime = FRESH) {
   clearTimeout(stale);
   const valid = (v) => Number.isFinite(v) && v >= -120 && v <= 0;
   const db = side && side.rms_db, live = valid(db);
   text('audRead', (live ? String(Math.round(db)).replace('-', '−') : '—') + ' dBFS');
   $('audRms').style.width = (live ? Math.max(0, 1 + db / 60) * 100 : 0) + '%';
   const bins = side && side.bands;
-  const bands = rate === 16000 && Array.isArray(bins) && bins.length <= 256 && bins.every(valid) ? bins : [];
-  redraw('bands', JSON.stringify(bands), () => bands.map((v) => {
-    const bar = document.createElement('span');
-    bar.style.height = Math.max(0, 1 + v / 90) * 100 + '%';
-    return bar;
-  }));
-  if (live || bands.length) stale = setTimeout(audio, 1000);
+  const bands = Number.isFinite(rate) && rate > 0 && Array.isArray(bins) && bins.length <= 256 && bins.every(valid) ? bins : [];
+  /* The plot spans 8 kHz even on a 44.1 or 48 kHz microphone. Clip the last partial bin at the right edge. */
+  const binHz = bands.length ? rate / (2 * bands.length) : 0;
+  const count = binHz ? Math.min(bands.length, Math.ceil(8000 / binHz)) : 0;
+  if (bars.length !== count) {
+    bars = Array.from({ length: count }, () => document.createElement('span'));
+    $('bands').replaceChildren(...bars);
+  }
+  $('bands').style.width = (count * binHz / 8000 * 100) + '%';
+  bars.forEach((bar, i) => { bar.style.height = Math.max(0, 1 + bands[i] / 90) * 100 + '%'; });
+  if (live || count) stale = setTimeout(audio, lifetime);
 }
 
 /* ---- to hear and to talk ---- */
@@ -428,6 +448,12 @@ function keyShow() {
   text('pttMore', s === 'talking' ? clock() : s === 'off' && up ? trouble || (no ? WHY[no][0] : '') : more);
   b.disabled = started === 'asking';
   const mine = s === 'asking' || s === 'talking' || s === 'ending';
+  const speaking = started === 'yes' && mine;
+  if (speaking !== showingMic) {
+    showingMic = speaking;
+    text('audSide', speaking ? 'Mic' : 'RX');
+    audio();                                      /* never carry readings across the change of source */
+  }
   if (ears) ears.mute(muted || mine);              /* what was on its way when the button went down is not heard into the microphone */
   if (key.note && s !== 'refused' && key.note !== $('pttNote').textContent) note(key.note);
   else if (!key.note && mine) note('');
@@ -455,8 +481,11 @@ async function start() {                           /* on a press: a browser give
   ears.ctx.resume().catch(() => {});
   no = opus() ? SOUND.Mic.not() : window.isSecureContext ? 'no encoder' : 'insecure';
   if (!no && !mic) {
-    const m = new SOUND.Mic(ears.ctx, { packet: talk, level: (v) => { $('level').style.transform = `scaleX(${v > 0 ? Math.max(0, Math.min(1, 1 + Math.log10(v) / 2.5)) : 0})`; },
-                                        gone: () => { mic = null; no = 'no microphone'; gone(); key.ready(false, 'Listening only'); why(); } });
+    const m = new SOUND.Mic(ears.ctx, {
+      packet: talk,
+      meter: (reading, rate) => { if (showingMic && !document.hidden) audio(reading, rate); },
+      gone: () => { mic = null; no = 'no microphone'; gone(); key.ready(false, 'Listening only'); why(); },
+    });
     try { await m.open(); mic = m; } catch (e) { no = WHY[e.message] ? e.message : 'no microphone'; }
   }
   started = 'yes';
@@ -557,9 +586,11 @@ function gone() {
   });
   /* nobody holds a button of a page that is not there */
   window.addEventListener('blur', gone);
-  window.addEventListener('pagehide', gone);
+  window.addEventListener('pagehide', () => { gone(); stopMeter(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) askMeter(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { gone(); return; }
+    if (document.hidden) { gone(); stopMeter(); return; }
+    askMeter();
     if (ears) ears.ctx.resume().catch(() => {});
     if (!ws && again) connect(); else alive(3000);
   });

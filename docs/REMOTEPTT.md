@@ -52,11 +52,13 @@ control again to release it. On a card the page also shows shortcuts saved in
 the dashboard's Buttons tab. The selected destination is highlighted. A shortcut
 to another link stays disabled while locked, and an unavailable shortcut says why.
 
-The small meter uses the radio's RX S scale. The dBFS bar and spectrum show only
-readings received on the existing socket. A normal remote session has no spectrum
-subscription, so the grid stays empty without band data. The page starts no
-additional capture for the meter. See [`API.md`](API.md) for the control messages
-and readings.
+The header, selection and meters stay above the scrolling controls. The S-meter
+always shows the radio's RX signal strength. The dBFS bar and spectrum show the
+hotspot's input (**RX**) until you ask for the key. From then through the end of
+your transmission they show **Mic**, measured on the same microphone stream that
+feeds the encoder. The display clears when the source changes or a reading is a
+second old. While visible, the page renews the [meter subscription](API.md#71-the-audio-meter-and-listening)
+every two seconds on the control WebSocket.
 
 ---
 

@@ -225,9 +225,9 @@ main('app_test', async () => {
   ok(!/dial|slider|frequen|width|[kM]Hz/i.test(html.replace(/<(?:meta|img)[^>]*>/g, '')), 'nothing on the page is a dial, a frequency or a width');
   const before = b.asked.length, said = ws.sent.length;
   Object.assign(b.state.radio, { freq_hz: 433450000, freq_tx_hz: 431200000, bandwidth: 'wide' }); ws.say(b.state); await b.clock.run(2000);
-  eq([b.asked.length - before, ws.sent.length - said, b.el('ptt').dataset.state], [0, 0, 'free'], 'it is set on the Radio tab: that is nothing to this page, which is there as before');
+  eq([b.asked.length - before, ws.sent.slice(said).filter((m) => m.cmd !== 'meter').length, b.el('ptt').dataset.state], [0, 0, 'free'], 'it is set on the Radio tab: that is nothing to this page, which is there as before');
   eq(b.forms(), ['/app/signin', '/dashboard/radio remote {}'], 'of all that was pressed here the unit was asked for the sign-in and the leave for a session');
-  eq(b.says(), ['heard session seq', 'module slot module', 'park', 'ping', 'ptt on', 'remote on ticket', 'select slot call', 'select slot target'], '... and the hotspot for the key, the sound and the link: never for a channel, a frequency or a bandwidth');
+  eq(b.says(), ['heard session seq', 'meter t', 'module slot module', 'park', 'ping', 'ptt on', 'remote on ticket', 'select slot call', 'select slot target'], '... and the hotspot for the key, the sound and the link: never for a channel, a frequency or a bandwidth');
   eq(b.radio, { rx_hz: 434925000, tx_hz: 434925000, wide: false, tx_tone: '88.5' }, 'and the radio is as it was');
 
   T('signed out');
@@ -284,7 +284,7 @@ main('app_test', async () => {
   eq([b.el('work').hidden, Object.keys(b.kept)], [false, ['ah_auth']], 'the right one, kept as the dashboard keeps it');
   await b.start(); await b.hold(); await b.voice(200);
   eq([b.cmds('remote').map(({ id, ...m }) => m), b.el('ptt').dataset.state], [[{ cmd: 'remote', on: true }], 'talking'], 'a login needs no number'); b.lift(); await b.voice(200);
-  eq(b.says(), ['auth user pass', 'ptt on', 'remote on'], 'and that is all it says there: its configuration is neither read nor changed');
+  eq(b.says(), ['auth user pass', 'meter t', 'ptt on', 'remote on'], 'and that is all it says there: its configuration is neither read nor changed');
 
   T('locks and saved buttons');
   ok(!b.asked.some((a) => a.url === '/dashboard/buttons'), 'the daemon has no Buttons tab');
@@ -324,6 +324,15 @@ main('app_test', async () => {
   b.click('out'); await b.clock.run(50);
   ok(b.el('shortcuts').hidden && !row().length, 'no saved buttons after sign-out');
 
+  T('the top stays in view');
+  const css = read(APP, 'style.css'), top = html.slice(html.indexOf('<div id="top">'), html.indexOf('<main'));
+  ok(!IDS.includes('level') && !html.includes('class="level"') && !css.includes('.level'), 'no microphone bar above the button');
+  ok(top.includes('<header>') && ['sel', 'talker', 'smeter', 'audRead', 'bands'].every((id) => top.includes('id="' + id + '"')), 'the header, selection and both meters stay together');
+  ok(/#top\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0/.test(css), 'sticky top');
+  ok(/main\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto/.test(css) &&
+     /<main id="work"[^>]*>\s*<section[^>]*>\s*<div[^>]*>\s*<label[^>]*>Mode \(link\)[^]*id="shortcuts"[^]*id="out"[^]*<\/main>\s*<footer[^]*id="ptt"/.test(html),
+     'Mode through Sign out can scroll between the top and the key');
+
   T('the small meter');
   b = browser({ signedIn: true }); await b.clock.run(50); ws = b.ws;
   const meter = () => [b.el('smeter').kids.filter((e) => e.names.has('on')).length, b.text('smeterVal'), b.text('audRead'), b.el('audRms').style.width, b.el('bands').kids.length];
@@ -333,14 +342,50 @@ main('app_test', async () => {
   for (const mark of ['300', '1k', '2k', '3k', '4k', '5k', '6k', '7k', '−30', '−60']) ok(html.includes('>' + mark + '<'), mark);
   Object.assign(b.state.radio, { cos_open: true, rssi: 90, smeter_rssi_lo: 80, smeter_rssi_hi: 100 }); ws.say(b.state);
   eq(meter(), [7, 'S7 · 90', '— dBFS', '0%', 0], 'configured S scale alone');
-  ws.say({ type: 'rssi', cos_open: true, rssi: 100 }); ws.say({ type: 'level', carrier: true, rms_db: -30 });
-  eq(meter(), [13, 'S9+40 · 100', '−30 dBFS', '50%', 0], 'an audio reading without spectrum');
-  ws.say({ type: 'meter', rate: 16000, in: { state: 'ok', rms_db: -15, bands: [-90, -45, 0] }, out: { state: 'idle' } });
-  eq(meter(), [13, 'S9+40 · 100', '−15 dBFS', '75%', 3], 'a reading with bands');
+  const asks = () => b.cmds('meter');
+  eq(asks(), [{ id: 'meter', cmd: 'meter', t: 1005 }], 'the visible page asks for meter readings using its own clock');
+  const incoming = (extra = {}) => {
+    const t = last(asks()).t;
+    ws.say({ type: 'meter', rate: 16000, t, dt: b.clock.now - t, in: { state: 'ok', rms_db: -15, bands: [-90, -45, 0] },
+             out: { state: 'ok', rms_db: -3, bands: [-10, -5] }, ...extra });
+  };
+  ws.say({ type: 'rssi', cos_open: true, rssi: 100 });
+  incoming({ in: { state: 'none' } });
+  eq(meter(), [13, 'S9+40 · 100', '— dBFS', '0%', 0], 'no input means empty even when the transmitter is active');
+  incoming(); ws.say({ type: 'level', carrier: true, rms_db: -30 });
+  eq(meter(), [13, 'S9+40 · 100', '−15 dBFS', '75%', 3], 'only the input side drives level and bands');
   eq(b.el('bands').kids.map((e) => e.style.height), ['0%', '50%', '100%'], 'the spectrum scale');
+  incoming({ rate: 48000 });
+  eq(b.el('bands').kids.length, 1, 'a higher sample rate is cropped at 8 kHz');
   ws.say({ type: 'tx', cos_open: false }); await b.clock.run(1100);
   eq(meter(), empty, 'closed squelch and old audio');
-  eq([b.says(), b.W.wanted], [[], null], 'no request for audio or capture');
+  incoming({ dt: 0 }); eq(meter(), empty, 'a late reading cannot bring the picture back');
+  incoming({ dt: 300 }); await b.clock.run(200); eq(meter(), empty, 'time in transit counts toward expiry');
+  await b.clock.run(1000);
+  eq([asks().length, b.says(), b.W.wanted], [2, ['meter t'], null], 'renewed well before five seconds, without capture');
+  incoming(); b.hidden = true; b.doc.visibilitychange(); incoming(); await b.clock.run(6000);
+  eq([asks().length, meter()], [2, empty], 'hidden, no new requests or readings');
+  b.hidden = false; b.doc.visibilitychange();
+  eq(asks().length, 3, 'immediate renewal on return');
+
+  T('the microphone replaces the received meter');
+  await b.start(); incoming(); b.slowKey = 120; b.W.bins = [-45, -90, -120];
+  await b.hold(); incoming();
+  eq([b.text('audSide'), meter()], ['Mic', empty], 'asking clears received audio before the first microphone frame');
+  await b.voice(80); incoming();
+  eq([b.el('ptt').dataset.state, b.text('audRead'), b.el('bands').kids.length], ['asking', '−6 dBFS', 86], 'half-scale microphone at 48 kHz while asking');
+  eq(b.el('bands').kids.slice(0, 3).map((e) => e.style.height), ['50%', '0%', '0%'], 'microphone analyser supplies the spectrum');
+  await b.voice(160); incoming();
+  eq([b.el('ptt').dataset.state, b.text('audRead'), b.W.captures], ['talking', '−6 dBFS', 1], 'same microphone as the talk button, no second capture');
+  await b.clock.run(1100); incoming(); eq(meter(), empty, 'no fresh microphone samples, no readings from either side');
+  await b.voice(100); b.lift(); await b.voice(110); incoming();
+  eq([b.el('ptt').dataset.state, b.text('audRead')], ['ending', '−6 dBFS'], 'still the microphone during the tail');
+  await b.clock.run(150);
+  eq([b.text('audSide'), meter()], ['RX', empty], 'no microphone spectrum left after key-up');
+  incoming(); eq(b.text('audRead'), '−15 dBFS', 'the next received reading is shown');
+  b.slowKey = 0; await b.hold(); await b.voice(100); b.win.blur(); incoming(); await b.voice(80);
+  eq([b.text('audSide'), b.text('audRead'), b.el('bands').kids.length], ['RX', '−15 dBFS', 3], 'late microphone frames after a drop cannot overwrite RX');
+  ws.close(); await b.clock.run(10); eq(meter(), empty, 'socket loss clears the meter immediately');
 
   T('swipe and toggle');
   const local = {}, keys = () => b.cmds('ptt').map((m) => m.on);
@@ -395,7 +440,7 @@ main('app_test', async () => {
   T('what a unit is asked');
   const urls = [...read(APP, 'app.js').matchAll(/(?:fetch|post)\('([^']+)'/g)].map((m) => m[1]);
   eq([...new Set(urls)].sort(), ['/app/signin', '/dashboard/buttons', '/dashboard/radio', '/dashboard/session', '/logout'], 'these, and no other');
-  for (const f of fs.readdirSync(APP).filter((x) => x.endsWith('.js'))) ok(!/set_config|get_config|channel'|freq|bandwidth|[rt]x_hz|\bwide\b/i.test(read(APP, f).replace(/\/\*[^]*?\*\//g, '')), `${f} has no word for a channel to set`);
+  for (const f of fs.readdirSync(APP).filter((x) => x.endsWith('.js'))) ok(!/set_config|get_config|channel'|freq|bandwidth|[rt]x_hz|\bwide\b/i.test(read(APP, f).replace(/\/\*[^]*?\*\//g, '').replace(/\.analyser\.(getFloatFrequencyData|frequencyBinCount)\b/g, '')), `${f} has no word for a channel to set`);
 
   T('to have it on the home screen');
   eq(b.workers, ['sw.js'], 'the service worker is registered');
@@ -417,8 +462,8 @@ main('app_test', async () => {
     self: { registration: { scope: base }, skipWaiting: async () => {}, clients: { claim: async () => {} }, addEventListener: (t, f) => { W[t] = f; } } });
   const until = async (f) => { let p = null; f({ waitUntil: (x) => { p = x; } }); await p; };
   await until(W.install); await until(W.activate);
-  eq([...box['smartspot-app-3'].keys()].map((u) => u.slice(base.length) || 'index.html').sort(), dir.filter((f) => f !== 'sw.js'), 'the page\u2019s own files, all of them');
-  eq(Object.keys(box).sort(), ['other', 'smartspot-app-3'], 'what the page before it kept is gone, its dial too, and what is not its own stays');
+  eq([...box['smartspot-app-4'].keys()].map((u) => u.slice(base.length) || 'index.html').sort(), dir.filter((f) => f !== 'sw.js'), 'the page\u2019s own files, all of them');
+  eq(Object.keys(box).sort(), ['other', 'smartspot-app-4'], 'what the page before it kept is gone, its dial too, and what is not its own stays');
   const get = (url, method = 'GET') => { let p = null; W.fetch({ request: { url, method }, respondWith: (x) => { p = x; } }); return p; };
   for (const u of ['/dashboard/session', '/dashboard/buttons', '/dashboard/radio', '/dashboard/ws', '/dashboard/', '/dashboard/app.js', '/', '/logout', '/app/signin', '/app/sw.js', '/app/dial.js', '/app/x', '/app/app.js/x']) eq(get('https://unit.example' + u), null, `${u} is not touched`);
   eq([get(base, 'POST'), get('https://unit.example/app/signin', 'POST')], [null, null], 'nor anything that is sent');
@@ -427,7 +472,7 @@ main('app_test', async () => {
   net = async () => R('gone', { ok: false }); eq((await get(base + 'app.js')).text, `now ${base}app.js`, 'an error is not the page');
   net = async () => R('elsewhere', { redirected: true }); eq((await get(base + 'app.js')).text, `now ${base}app.js`, 'nor is another page');
   net = () => new Promise(() => {}); let slow = null; get(base + 'app.js').then((r) => { slow = r.text; }); await wait.run(2900); eq(slow, null, 'a slow one is waited for'); await wait.run(200); eq(slow, `now ${base}app.js`, '... for three seconds');
-  eq(box['smartspot-app-3'].size, dir.length - 1, 'and nothing was added');
+  eq(box['smartspot-app-4'].size, dir.length - 1, 'and nothing was added');
 
   T('the dashboard');
   const page = read(WEB, 'index.html'), block = page.split('<!-- remote-app -->');

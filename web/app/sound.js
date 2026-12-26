@@ -137,8 +137,8 @@ const SOUND = (() => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   class Mic {
-    /* packet(opus) for every 20 ms while it is on, level(0..1) with it, gone() when the microphone is taken away */
-    constructor(ctx, { packet, level, gone }) { Object.assign(this, { ctx, packet, level, gone, on: false, turn: 0, stream: null, coder: null }); }
+    /* packet(opus) for every 20 ms, meter(reading, rate) while samples arrive, gone() when the microphone is taken away */
+    constructor(ctx, { packet, meter, gone }) { Object.assign(this, { ctx, packet, meter, gone, on: false, turn: 0, stream: null, coder: null }); }
 
     /* Why somebody cannot talk with this browser, on this address; '': nothing speaks against it. */
     static not() {
@@ -174,6 +174,12 @@ const SOUND = (() => {
       } catch (_) { this.close(); throw new Error('no microphone'); }
       this.node.port.onmessage = (e) => this.take(e.data);
       this.source.connect(this.node).connect(this.ctx.destination);      /* (it gives no sound: it only runs when it leads somewhere) */
+      /* A second branch of this same microphone, with no route to the speaker. */
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 512;
+      this.analyser.smoothingTimeConstant = 0;
+      this.bins = new Float32Array(this.analyser.frequencyBinCount);
+      this.source.connect(this.analyser);
       track.onended = () => { this.close(); this.gone(); };
     }
     code(e, x, n) { const d = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: FRAME, numberOfChannels: 1, timestamp: n * 20000, data: x }); e.encode(d); d.close(); }
@@ -181,6 +187,7 @@ const SOUND = (() => {
       this.turn++;
       if (this.on) return;                                  /* pressed again before the end was out: the same over */
       this.on = true;
+      this.nextReading = 0;
       this.ctx.resume().catch(() => {});
       this.rate = new Rate(this.ctx.sampleRate, RATE); this.pcm = new Float32Array(0); this.n = 0;
       this.coder = this.encoder((p) => { if (fits(p)) this.packet(p); });
@@ -194,8 +201,14 @@ const SOUND = (() => {
       let at = 0;
       for (; at + FRAME <= all.length; at += FRAME) {
         const f = all.slice(at, at + FRAME);
-        this.level(rms(f));
         this.code(this.coder, f, this.n++);
+        const now = performance.now();
+        if (now >= this.nextReading) {
+          this.nextReading = now + 50;
+          this.analyser.getFloatFrequencyData(this.bins);
+          const db = (v) => Math.min(0, Math.max(-120, v));
+          this.meter({ rms_db: db(20 * Math.log10(rms(f))), bands: Array.from(this.bins, db) }, this.ctx.sampleRate);
+        }
       }
       this.pcm = all.slice(at);
     }
@@ -208,7 +221,6 @@ const SOUND = (() => {
       this.on = false;
       this.node.port.postMessage(false);
       this.stream.getAudioTracks()[0].enabled = false;
-      this.level(0);
       const e = this.coder;
       this.coder = null;
       if (e) { try { await Promise.race([e.flush(), sleep(300)]); e.close(); } catch (_) {} }

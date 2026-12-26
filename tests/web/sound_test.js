@@ -78,9 +78,16 @@ main('sound_test', async () => {
   ears.mute(false); ears.packet(1, bytes(TOC, 50)); eq(out.played.length, 6, 'until it is not muted');
   W.decoders[0].error(new Error('x')); ears.packet(1, bytes(TOC, 50)); eq(W.decoders.length, 3, 'a decoder that gave up is replaced');
   out.state = 'suspended'; ears.packet(1, bytes(TOC, 50)); eq(out.played.length, 7, 'a browser that does not play yet is not given a heap for later');
+  out = new Output(); ears = new SOUND.Ears(out);
+  const samples = Float32Array.of(-1, -0.5, 0, 0.25, 0.999);
+  ears.play(samples, out.sampleRate, 'pcm');
+  eq([out.played[0].to, [...out.played[0].buffer.d]], [out.destination, [...samples]], 'unity through to the speaker, including near full scale');
 
   T('who can talk');
-  const M = SOUND.Mic, made = () => { const m = new M(new Output(), { packet: (p) => m.packets.push(hex(p)), level: (v) => m.levels.push(v), gone: () => { m.went = true; } }); m.packets = []; m.levels = []; return m; };
+  const M = SOUND.Mic, made = () => {
+    const m = new M(new Output(), { packet: (p) => m.packets.push(hex(p)), meter: (r, rate) => m.readings.push({ ...r, rate }), gone: () => { m.went = true; } });
+    m.packets = []; m.readings = []; return m;
+  };
   const opens = async (m) => { try { await m.open(); return ''; } catch (e) { return e.message; } };
   eq(M.not(), '', 'here: yes');
   W.secure = false; eq([M.not(), await opens(made())], ['insecure', 'insecure'], 'not on plain HTTP'); W.secure = true;
@@ -94,7 +101,9 @@ main('sound_test', async () => {
   const m = made(); eq(await opens(m), '', 'the microphone is there');
   const node = W.nodes[W.nodes.length - 1], block = (v = 0.5) => new Float32Array(480).fill(v), give = (n, v) => { for (let i = 0; i < n; i++) node.port.onmessage({ data: block(v) }); };
   eq([W.track.enabled, node.said, W.modules.includes('worklet.js')], [false, [], true], 'open, and silent: the button is not down');
-  give(20); eq([m.packets, m.levels], [[], []], 'nothing that comes then is coded or shown');
+  give(20); eq([m.packets, m.readings], [[], []], 'nothing that comes then is coded or shown');
+  ok(W.branches.length === 2 && W.branches.includes(node) && W.branches.includes(m.analyser), 'one microphone feeds the encoder and the analyser');
+  W.bins = [-90, -45, -12];
   m.start();
   eq([W.track.enabled, node.said], [true, [true]], 'the button goes down');
   give(100);
@@ -103,14 +112,15 @@ main('sound_test', async () => {
   eq([coder.got.every((d) => d.numberOfFrames === 320 && d.data.length === 320 && d.sampleRate === 16000 && d.numberOfChannels === 1), coder.got.slice(0, 3).map((d) => d.timestamp)], [true, [0, 20000, 40000]], 'of 320 samples at 16 kHz, one after the other');
   eq([coder.config.codec, coder.config.sampleRate, coder.config.numberOfChannels, coder.config.opus.frameDuration, coder.config.opus.format], ['opus', 16000, 1, 20000, 'opus'], 'by a coder that was asked for just that');
   ok(coder.got.every((d) => d.closed), 'and what was coded is given back');
-  ok(Math.abs(m.levels[20] - 0.5) < 0.01, `with how loud it is (${m.levels[20]})`);
+  const reading = m.readings[0];
+  eq([reading.rate, Math.round(reading.rms_db), reading.bands.slice(0, 4)], [48000, -6, [-90, -45, -12, -120]], 'microphone RMS and spectrum, including silent bins');
   const before = m.packets.length;
   const over = m.stop(); give(10);
   ok(m.packets.length >= before + 4, 'let go: the end of the last word is still taken');
   await clock.run(99); eq(W.track.enabled, true, '... for 100 ms');
   await clock.run(1); await over;
-  eq([W.track.enabled, node.said, coder.flushed, coder.state, m.levels[m.levels.length - 1]], [false, [true, false], true, 'closed', 0], 'then it is silent again, and all of it is out');
-  const n = m.packets.length; give(20); eq(m.packets.length, n, 'nothing after that');
+  eq([W.track.enabled, node.said, coder.flushed, coder.state], [false, [true, false], true, 'closed'], 'then it is silent again, and all of it is out');
+  const n = m.packets.length, count = m.readings.length; give(20); eq([m.packets.length, m.readings.length], [n, count], 'no sound or readings after that');
   m.start(); const one = W.coders[W.coders.length - 1]; m.stop(); await clock.run(50); m.start(); await clock.run(500); give(10);
   eq([one !== coder, W.coders[W.coders.length - 1] === one, W.track.enabled, one.got.length > 0], [true, true, true, true], 'each over has a coder of its own; pressed again before the end was out, it goes on');
   W.toc = 0x58; const k = m.packets.length; give(10); eq(m.packets.length, k, 'a packet that is not 20 ms is not sent'); W.toc = TOC;
