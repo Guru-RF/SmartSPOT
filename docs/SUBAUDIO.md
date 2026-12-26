@@ -12,9 +12,9 @@ text. What the daemon can receive is the frame a station sends about itself, on 
 signal: [A station's own frame](#a-stations-own-frame).
 
 **Status.** PortaRF decoded a frame sent on the air on 2026-12-25. The hotspot sends
-the frame by default unless `[subaudio] enable = false`. Reading a station's own frame is
-off by default (`[subaudio] input`) and was shown in software only: none was received
-from the air. Run the software tests with `make -C tests/radio test`. See
+the frame by default unless `[subaudio] enable = false`. It reads a station's own frame by
+default unless `[subaudio] input = false`. That was shown in software only: none was
+received from the air. Run the software tests with `make -C tests/radio test`. See
 [What is not known](#what-is-not-known) for open checks.
 
 ## In short
@@ -399,7 +399,7 @@ A position of exactly 0 north, 0 east is dropped: that is a GPS receiver without
 
 ### What the hotspot does with it
 
-With `[subaudio] input = true`:
+Unless `[subaudio] input = false`:
 
 - It looks for frames in what the sound card gives, before the tone squelch, the
   de-emphasis and the voice gate. It looks while the squelch is closed too, so a frame is
@@ -416,7 +416,9 @@ With `[subaudio] input = true`:
 - **It is not sent on.** What goes to the links, and what the parrot repeats, passes the
   high-pass that the voice passes when the hotspot transmits: 40 dB down at 300 Hz and
   everywhere below. It costs the voice what it costs there (above). *Listen* on the
-  dashboard gives the receiver as the sound card has it, with the frame.
+  dashboard gives the receiver as the sound card has it, with the frame. With
+  `input = false` there is no such high-pass: the voice goes on as it came, with any
+  frame under it.
 
 It goes nowhere else. It is not in the hotspot's own frame, whose four flags stay 0, not
 in the log, and not sent to any network. Nothing in a frame proves who sent it, so
@@ -450,7 +452,7 @@ Tested with `tests/radio/test_station.c`, in software:
     [subaudio]
     enable   = true     # on by default, set to false to send no frame
     level_db = -30      # RMS of the data, dBFS: -45 .. -20
-    input    = false    # set to true to read the frame of a station that talks to the hotspot
+    input    = true     # on by default, set to false to read no frame of a station
 
 `enable` is what the hotspot sends, `input` what it reads. Neither needs the other.
 

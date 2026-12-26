@@ -550,12 +550,18 @@ class Radio(Rig):
     # ---- one level for the links
 
     def test_a_weak_and_a_strong_station_are_brought_to_one_level_unless_the_configuration_says_no(self):
-        """The journal has, after each over a link got, how loud it came in and what was done to it."""
+        """The journal has, after each over a link got, how loud it came in and what was done to it. Both are averages, and what is brought
+        to the level is the loud parts of the speech: the two together are some 4 dB below it. They are 6 or 7 below while the hotspot listens
+        for a station's own data frame, as it does unless the configuration says no: that takes the low end off, and this voice has a lot of it."""
         def told():
             return [(int(a), int(b)) for a, b in re.findall(r"rx: speech at (-\d+) dBFS, normalised by ([+-]\d+) dB", unit.journal())]
 
+        def listens():
+            return unit.journal().count("listening for a station's own data frame")
+
         def over(db):
             self.voice(db)
+            time.sleep(0.5)                         # what the sound card heard until now is louder than the weak one: not a piece of it in the over
             before, heard = len(told()), self.reflector.heard
             unit.squelch(True)
             time.sleep(6)
@@ -566,13 +572,17 @@ class Radio(Rig):
             self.assertGreater(self.reflector.heard - heard, 200, "the link got next to nothing")
             return told()[before:]
 
-        for text, aim in ((unit.CONFIG, -20), (unit.CONFIG.replace("announce_mode = cw\n", "announce_mode = cw\nnormalize_target_db = -30\n"), -30)):
+        softer = unit.CONFIG.replace("announce_mode = cw\n", "announce_mode = cw\nnormalize_target_db = -30\n")
+        for text, aim, listening in ((unit.CONFIG, -20, 1), (softer + "\n[subaudio]\ninput = false\n", -30, 0)):
+            starts = listens()
             self.again(text)
+            self.assertEqual(listens() - starts, listening)
             weak, strong = over(-22), over(5)
             self.assertEqual((len(weak), len(strong)), (1, 1), (weak, strong))
             self.assertTrue(20 <= strong[0][0] - weak[0][0] <= 30, (weak, strong))
+            self.assertLessEqual(abs(sum(weak[0]) - sum(strong[0])), 3, (weak, strong))
             for came_in, gain in weak + strong:
-                self.assertTrue(abs(came_in + gain - aim) <= 5, (weak, strong))
+                self.assertTrue(-9 <= came_in + gain - aim <= 0, (weak, strong))
         self.again(unit.CONFIG.replace("announce_mode = cw\n", "announce_mode = cw\nnormalize = off\n"))
         self.assertEqual((over(-22), over(5)), ([], []))
 

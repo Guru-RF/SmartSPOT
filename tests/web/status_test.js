@@ -112,11 +112,13 @@ T('who talks is told with the network and the number it is for, or without one w
 /* ---- the station that is heard on the radio here ---- */
 const station = (more) => Object.assign({ decode: true, call: 'ON4XXX', radio: 'PortaRF', type: 1, firmware: '1.2.3', power_w: 5, frames: 1, level_db: -30.2, total_frames: 17 }, more);
 const NOBODY = station({ call: '', radio: '', type: 0, firmware: '', power_w: 0, frames: 0, level_db: 0 });
+const OFF = Object.assign({}, NOBODY, { decode: false, total_frames: 0 });      /* what the hotspot program says with [subaudio] input = false */
 const says = (B) => B.el('stationHeard').hidden ? null : [B.el('stationWho').textContent, B.el('stationWhere').hidden ? null : B.el('stationWhere').textContent, B.el('stationWhere').hidden ? null : B.el('stationWhere').href];
 T('the station that is heard: what its own frame says, for as long as the squelch is open, and nothing without one', async () => {
   const B = await open();
   const snap = (st, open = true) => { const s = Object.assign(STATE(), st ? { station: st } : {}); s.radio.cos_open = open; s.engine.state = open ? 'rx' : 'idle'; B.ws().say(s); };
   eq(says(B), null, 'a hotspot program that knows nothing of it');
+  snap(OFF); eq(says(B), null, 'input = false: the hotspot does not listen, and no station is shown');
   snap(NOBODY); eq(says(B), null, 'a carrier, and nobody has said who it is');
   snap(station()); eq(says(B), ['ON4XXX — PortaRF fw 1.2.3, 5 W · level −30 dBFS · 1 frame', null, null], 'the station line');
   snap(station({ frames: 2, position: { lat: 51.21944, lon: 2.89721, ambiguity: 0, heard: 1773490014 } }));
@@ -151,6 +153,7 @@ T('a guest sees the station too, and not longer than the carrier is there', asyn
   eq(says(B).slice(0, 2), ['ON4XXX — PortaRF fw 1.2.3, 5 W · level −30 dBFS · 1 frame ·', '51.21944 N, 2.89721 E'], 'the station line');
   set(false, NOBODY); await B.run(450); eq(says(B), null, 'gone half a second after the squelch closed');
   set(true, NOBODY); await B.run(1600); eq(says(B), null, 'the next one says nothing');
+  set(true, OFF); await B.run(1600); eq(says(B), null, 'input = false: no station is shown');
 });
 
 T('where a station is, is a link and nothing else: a new tab, and no word of this page to it; no map, picture or script of elsewhere', async () => {
