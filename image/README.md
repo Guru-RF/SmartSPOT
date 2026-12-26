@@ -509,8 +509,9 @@ configuration) the pages are there all the same and say so.
 
 - **What is on them:** the Wi-Fi network to join and the country, the
   callsign, SSH public keys (adding the first one switches SSH on, keys only),
-  the passphrase of the setup network, the setup code itself, and at the
-  bottom Reboot, Halt and Shut down (next section). The rest of the
+  the passphrase of the setup network, the setup code itself, all the settings
+  as one file (*Backup and restore*, below), and at the
+  bottom Reboot, Halt and Shut down (below). The rest of the
   hotspot's configuration is not there: that is
   `/etc/smartspotd/smartspotd.conf` (SSH), or the dashboard, which is behind
   the same sign-in (below).
@@ -597,6 +598,60 @@ way, when tailscaled failed or does not answer, when its settings cannot be read
 or when that `set` does not take. (Seen with the card's Tailscale 1.106.4 and a
 stand-in control server, in containers; that stand-in is not part of this
 repository.)
+
+### Backup and restore
+
+On the System page of who is signed in, above Power: all the settings of the
+unit as one file, and back from it. It is there for a new SD card, for a second
+unit, and for the day a change was the wrong one.
+
+- **In the file** is what is set on the System page (the hostname, the Wi-Fi
+  networks given there and the country, the callsign, the SSH keys, the
+  passphrase of the setup network, the setup code) and on the dashboard under
+  Links, Radio, CTCSS and Buttons: the whole configuration of the hotspot
+  (`smartspotd.conf`), the buttons, the address lookup, and the receive level
+  that `#09#` found. **The passwords are in it, and anybody can read them
+  there**: without them a restore could not bring the unit back. It travels as
+  the pages do: unencrypted on your own network, encrypted through private
+  HTTPS.
+- **Not in it** are logs, the installed software and the operating system, the
+  certificates of the reflectors (a new card asks for new ones, which the
+  reflector's sysop signs), and Tailscale, private HTTPS included: with its node
+  keys (`/var/lib/tailscale`) another unit would pass for this one. Nor is what
+  no page sets (`setup.conf`, the name of the setup network and whether it is
+  switched off), or what is muted or locked just now. A Wi-Fi network that was
+  set up another way (Raspberry Pi Imager, `nmcli`) or changed by hand since is
+  not in it either, nor is an SSH key that these pages would not take (one with
+  options before it): a restore leaves those alone.
+- **The file** is text, `<hostname>-settings-<date>.txt`, of 512 KiB at most. Its
+  first line is `SmartSPOT settings backup, format 1`; the rest is one JSON
+  object with the settings by name. It says what they are and never where they
+  go, and a file with anything else in it is refused.
+- **What stays the unit's own**, whatever the file says, are the lines of
+  `smartspotd.conf` about its hardware and software: the sound card and the
+  ceiling of the transmit level (`ti_output_max`), the GPIO lines, the radio's
+  serial port with its PTT and squelch lines, a DV stick, the vocoder, the
+  voice, the list of DMR ids, and the hotspot program's control port with its
+  login. So a file can be restored on another board, and it cannot name a
+  program for the unit to run. The Wi-Fi network that the unit is on stays as
+  well: without it nobody could reach it. A country or a hostname that the
+  file does not have stays as it is.
+- **Restore… only asks.** The file is looked through first, and the hotspot
+  program is asked whether it would start with that configuration; when
+  something is not right, the page says so and nothing is changed. Then a page of
+  its own says which settings change (never to what), and asks. The question is
+  open for five minutes and its Yes counts once, as under Power.
+- **The settings from before are kept**, one generation of them, for root only
+  (`/var/lib/smartspot-setup/settings-before.txt`): *Put the settings from before
+  back…*, in the same section, is a restore of those. When a step of a restore
+  fails, what was there is put back and the page says why (and what could not be
+  put back, if there is any). When the power goes in the middle of one, the page
+  says afterwards that it did not come to its end, and the settings from before
+  are still there.
+- **Nothing is restarted.** The hotspot program takes over what it can by itself,
+  when nobody is talking; the section says how far that is, and when a restart is
+  needed (Reboot under Power; or save the callsign, which starts only the hotspot
+  program again).
 
 ### Shut down… before signing in
 
@@ -1501,6 +1556,7 @@ loopback (`tests/test_harness.py` holds that; it is there for a reason).
 | `test_apply.py` | a saved change on its way into the running hotspot program, on a simulated one: once, and only for what was really saved; when the channel is free; the last of several saves; the configuration from before when it does not stay up; cut off anywhere; what the pages hear, and who hears it |
 | `test_radio.py` | the Radio tab behind the setup pages: which lines of the configuration a change touches, the controller's requests against a stand-in for the hotspot program's socket (what is passed on, what is refused, giving the old value back when it cannot be written), the calibration (set, written, and taken back when any step fails; only the session that started it), the output test (which of the two tones; somebody has to say so each time; a request that waited too long starts nothing; a stop that overtakes its start; signing out ends it), the internal parrot (on or off and nothing else, nothing written, refused while the output test is on; armed from the local network only: not through an HTTPS frontend, whatever a request says of itself, disarmed from anywhere), and over HTTP who may (signed in; not a guest, another site, an old token, the setup network). What the page does: `tests/web/tone_test.js` and `tests/web/parrot_test.js` (`make test-web`). The hotspot program's side is in `tests/radio` (`make test-radio`) |
 | `test_update.py` | the Update tab behind the setup pages: which version is newer than which; what is taken for an update and what is refused (a flipped byte, a changed file, a name that leads out of the prefix, a link, a file too many or too few, an older version, another machine), on updates made of this tree's files by the program that `make update-blob` runs; putting one in place on a simulated unit, cut off at every step there is and undone, a step that fails, and what has to be on the disk before what; the releases with a stand-in for the connection to GitHub; that a software update and a system update refuse each other, both ways; the packages with a stand-in for `apt-get` (that nothing is installed that was not shown); and over HTTP who may ask: a guest gets the version that runs and can begin nothing, nor can another site, an old token, a session that was ended or the setup network |
+| `test_backup.py` | System → Backup and restore: what is taken for a settings backup and what is refused (another format, damaged, too large, something in it that is no setting, a path for one, certificates outside their directory, a configuration the hotspot program does not start with), each time with every file on the card as it was; which lines stay the unit's own, read as `src/config.c` reads them; on simulated units, that a file brings every setting back, on the same unit and on another card for another board, and what it leaves alone (the Wi-Fi network in use, networks made by hand, SSH keys with options); a step that fails, the power gone in the middle, a card that is full; the settings from before, for root only, and put back; when a restart is needed; and over HTTP who may (signed in; not a guest, another site, an old token, a session that ended, the setup network), the question (once, not too fast, not too late, only its own session), all of it once more through an HTTPS frontend, and that no password of the file is on a page, in a log line or in the arguments of a command |
 | `test_netinfo.py` | System → This unit: what is made of NetworkManager's words (kinds of addresses, default routes and their metrics), the controller's request on a simulated unit (cable, Wi-Fi, both and which is the way out, a hidden network, an odd name, the setup network, NetworkManager away; that it scans for nothing, changes nothing and logs nothing), and over HTTP who is told it (signed in, through the HTTPS frontend, the setup network; not who is not signed in) |
 | `test_tailscale.py` | Tailscale on the System page: the helper's join on a simulated unit (a unit never on a tailnet, one that was with its own name and Tailscale SSH, one that left while the tailnet could not be told, one with a setting the page does not know, an older Tailscale; approved at once or later, refused, run out, called off, and Tailscale as it was after each, the link of a join that came to nothing made worthless), on for every start once joined (what systemd says afterwards, not what it was asked; a card that cannot be written to: said, never taken for a success), the helper as a program stopped by SIGTERM while it waits, the controller's requests (every state in its words, no contact now and a login that ran out among them, the link only when it is `login.tailscale.com`'s, what is refused, exactly what is run, the log), and over HTTP who may (signed in; not a guest, another site, an old token, a session that ended, the setup network), forms that are not exactly those, Cancel, the question before Disconnect (once, not too fast, not too late, only its own session), Disconnect and leaving (with and without contact). Private HTTPS from the button to the page and back, through the real pages, controller and helper: what Serve has before and after (somebody else's route, plain TCP on 443, a `tailscale serve` in a shell, Funnel, another name, a rename, a change at the same moment), the pages answering for that name and no other before Serve is told, the certificate (a real TLS server with a certificate made for the test: trusted and for that name, or not), what comes through a Funnel refused, switching off through itself (asked first), leaving forgets it, no contact, and that to look changes nothing |
 | `test_firstoff.py` | Shut down… before signing in: the controller's grant (only for the right setup code, rate-limited, once, for Shut down only and never Reboot or Halt, the last few only), and over HTTP on the unit's own network and the setup network (the link before the callsign, the code asked, the question, Yes once, too fast, too late, No, busy, the hotspot program never started, forms that are not exactly those, another site, another name, a frontend that has none of it, no secret in the log). On a card that nobody has set up: the grant without a code (for that Shut down only, never for one with the code, nor the other way round; once; worth nothing after any change, or once the unit is set up between the yes and the command; the lock of a setup from the boot partition), what closes it for good and that nothing opens it again (restarts, the note put back, the callsign taken away), cards that are not as the image made them, and over HTTP on both networks: no code asked, nothing done by looking, No, Yes once, a request passed on, set up while the question is open, signed in once. No command is ever run: systemctl is a stand-in |
@@ -1556,6 +1612,13 @@ HTTPS frontend.
   releases and packages that were made up. Not from a real release, and with no real
   power cut: what a card has written by then is not tested. How long a system update
   takes on a Pi Zero 2 W is not known.
+- **Backup and restore** was tried on simulated units, its pages in headless
+  Chromium and Firefox, and once on the unit of `tests/apply` (the real programs
+  under a real systemd and NetworkManager, in a container): there and back, all
+  but the hostname, and with the setup service killed in the middle. Never on a
+  Raspberry Pi: not with a Wi-Fi radio, and not with a real power cut. That the
+  configuration is read as the hotspot program reads it was compared once with
+  `src/config.c` itself, compiled for that.
 - **The unit's name on a real network.** Made at the first start and changed on
   the System page in the tests and in a container with systemd; what a real
   router, phone or laptop makes of a new `.local` name (how long they keep the

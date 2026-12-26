@@ -79,6 +79,18 @@ SmartSPOT program, and newer versions of the system's packages, while the card s
 the unit. What the tab does, what happens when an update is interrupted, and how to go
 back: [UPDATE.md](UPDATE.md).
 
+## Keeping the settings of a unit
+
+**Backup and restore**, on the System page of who is signed in, gives you all the
+settings of the unit as one file, and puts them back from it: on the same unit, on a
+new SD card or on another unit. The passwords are in that file, and anybody can read
+them there: keep it where only you can get at it. It leaves out logs, the installed
+software and the operating system, the certificates of the reflectors, and Tailscale.
+The images 1.0.0 and 1.1.0 do not have it.
+
+What is in the file, what stays as it is on a unit, and how a restore goes:
+[Backup and restore](../image/README.md#backup-and-restore).
+
 ## Data under the voice
 
 SmartSPOT can send a short data frame under the voice of what it transmits:
