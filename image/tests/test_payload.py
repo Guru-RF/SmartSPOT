@@ -89,6 +89,7 @@ enable smartspot-setup.service
 enable smartspot-provision.service
 enable smartspot-hostkeys.service
 enable smartspot-hostname.service
+enable smartspot-update-recover.service
 enable smartspotd.service
 enable smartspot-hdmi.service
 enable smartspot-hdmi-access.socket
@@ -281,8 +282,9 @@ class Image(unittest.TestCase):
             os.makedirs(self.root + "/" + d)
         p("var/log/dpkg.log", "")
         for u in ("smartspot-setup.service", "smartspot-setup-dns.service", "smartspot-provision.service",
-                  "smartspot-hostkeys.service", "smartspotd.service"):
+                  "smartspot-hostkeys.service", "smartspot-update-recover.service", "smartspotd.service"):
             p("etc/systemd/system/" + u, "[Service]\nExecStart=/bin/true\n")
+        self.link("etc/systemd/system/smartspotd.service.wants/smartspot-update-recover.service", "/etc/systemd/system/smartspot-update-recover.service")
         p("etc/systemd/system/smartspot-setup-portal.service", "[Service]\nUser=smartspot-setup\nNoNewPrivileges=yes\n")
         p("etc/systemd/system/smartspot-setup-lan.service", LAN_UNIT)
         for u in payload.ENABLED_PUBLIC:
@@ -877,6 +879,14 @@ class Public(Image):
     def test_the_controller_not_enabled(self):
         self.rm("etc/systemd/system/multi-user.target.wants/smartspot-setup.service")
         self.fails("units", "not enabled: smartspot-setup.service")
+
+    def test_nobody_undoes_an_update_that_was_interrupted(self):
+        self.rm("etc/systemd/system/smartspotd.service.wants/smartspot-update-recover.service")
+        self.fails("units", "not undone at every start of smartspotd")
+        self.rm("etc/systemd/system/multi-user.target.wants/smartspot-update-recover.service")
+        self.fails("units", "not enabled: smartspot-update-recover.service")
+        self.rm("etc/systemd/system/smartspot-update-recover.service")
+        self.fails("units", "smartspot-update-recover.service is not there")
 
     def test_the_setup_pages_always_on(self):
         self.enable("smartspot-setup-portal.service")

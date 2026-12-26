@@ -25,9 +25,10 @@ What is here are the two ways to it from a browser (portal.py):
 
   to work it, for somebody who has signed in with this unit's setup code:
 
-  the dashboard's three files   read from where the image has them and given
-      out as they are (to a guest too: they are the Monitor's page); no
-      request for them goes to the hotspot program.
+  the dashboard's files   its page, scripts and style sheets, read from where
+      the image (or a software update: update.py) has put them and given out
+      as they are (to a guest too: they are the Monitor's page); no request
+      for them goes to the hotspot program.
   its WebSocket (/dashboard/ws) checked like a form of the setup pages (this
       unit's name, the browser's Origin, the session), and then: a connection
       of this unit's own to the control port, with a handshake written here
@@ -62,6 +63,8 @@ FILES = {
     "app.js": ("app.js", "text/javascript; charset=utf-8"),
     "style.css": ("style.css", "text/css; charset=utf-8"),
 }
+# Other scripts and style sheets beside them: a software update (update.py) can bring a page that has more of them than this list
+MORE = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}(\.js|\.css)")
 MAX_FILE = 1 << 20
 KEY = re.compile(r"[A-Za-z0-9+/]{22}==")       # a Sec-WebSocket-Key: 16 bytes, base64
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -171,14 +174,16 @@ def state(status):
 
 def asset(env, name):
     """(bytes, content type) of one of the dashboard's files; None when it is not there or not one of them."""
-    if name not in FILES:
+    more = MORE.fullmatch(name)
+    if name not in FILES and not more:
         return None
-    path = env.p(WEB_ROOT + "/" + FILES[name][0])
+    file, kind = FILES.get(name) or (name, FILES["app.js" if more.group(1) == ".js" else "style.css"][1])
+    path = env.p(WEB_ROOT + "/" + file)
     try:
         if os.path.islink(path) or os.path.getsize(path) > MAX_FILE:
             return None
         with open(path, "rb") as f:
-            return f.read(MAX_FILE), FILES[name][1]
+            return f.read(MAX_FILE), kind
     except OSError:
         return None
 
@@ -500,6 +505,12 @@ class Feed:
             if self.state is None or not self.blob:
                 return 503, json.dumps({"v": 1, "ok": False, "why": guest_why(self.why)}, separators=(",", ":")).encode("utf-8")
             return 200, self.blob
+
+    def version(self):
+        """Which version of the hotspot program runs, as it says itself; "" while there is no word of it."""
+        with self.lock:
+            self._begin()
+            return self.hello["fw"] if self.hello and self.state is not None else ""
 
     def stop(self):
         with self.lock:

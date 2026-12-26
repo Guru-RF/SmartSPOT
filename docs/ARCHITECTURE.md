@@ -902,6 +902,8 @@ level          = info
 
 **Install layout** (`PREFIX=/usr/local`, honors `DESTDIR`): binary → `sbin/smartspotd` (755); helper → `sbin/smartspot-actl` (root, polkit-invoked or 4750 setuid); unit → `/etc/systemd/system/smartspotd.service` (644); example config → `/etc/smartspotd/smartspotd.conf.example`; polkit rules → `/usr/share/polkit-1/rules.d/`.
 
+**Update of a running unit** ([`UPDATE.md`](UPDATE.md)): `make update-blob VERSION=x.y.z` packs what `make install` puts there (program, vocoder plugin, `share/smartspotd/web/`, unit file) into `smartspot-<version>-update-<arch>.tar.xz`, with the list of its sha256 sums beside it. The card's setup service checks it and puts it in the same places, one rename for each file, behind a journal: `/usr/local/lib/smartspotd-update/journal.json` on the disk means that the previous files count, and they are put back before `smartspotd` is started. Nothing under `/etc/smartspotd` or `/var/lib/smartspotd` is part of it.
+
 **systemd `smartspotd.service`:**
 ```ini
 [Unit]

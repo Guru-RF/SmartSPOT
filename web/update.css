@@ -1,0 +1,19 @@
+/* The Update tab (update.js); everything else it is made of is in style.css. */
+
+/* Who is not signed in has the Monitor without a tab bar (style.css). With this tab there are two for them: Control, and which version runs. */
+body.guest.guest .tabs { display: flex !important; }
+body.guest .tabs .tab[data-page=dtmf] { display: none; }
+
+#page-update a { color: var(--amber); }
+#page-update .toolbar { margin-top: 12px; }
+#page-update .toolbar[hidden] { display: none; }
+#page-update .cfg-hint { max-width: 75ch; line-height: 1.5; }
+.up-restart { margin: 0 0 12px; padding: 10px 12px; max-width: 75ch; border: 1px solid var(--amber); border-radius: 8px; background: var(--amberbg); font-size: 0.85rem; line-height: 1.5; }
+.up-restart[hidden] { display: none; }
+.up-list { margin-top: 12px; max-height: 320px; overflow: auto; border: 1px solid var(--border2); border-radius: 8px; }
+.up-list[hidden] { display: none; }
+.up-list table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+.up-list th, .up-list td { padding: 5px 10px; text-align: left; border-bottom: 1px solid var(--border2); overflow-wrap: anywhere; }
+.up-list th { position: sticky; top: 0; background: var(--panel2); color: var(--muted); font-weight: 600; }
+.up-list td { font-family: var(--mono); }
+.up-list tr:last-child td { border-bottom: none; }

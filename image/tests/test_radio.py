@@ -292,7 +292,7 @@ class Model(unittest.TestCase):
                 web[name] = f.read()
         js, page = web["app.js"], web["index.html"]
         tabs = [x.split('"')[1] for x in page.split("data-page=")[1:]]
-        self.assertEqual(tabs, ["control", "links", "buttons", "dtmf", "ctcss", "radio", "system"])
+        self.assertEqual(tabs, ["control", "links", "buttons", "dtmf", "ctcss", "radio", "system", "update"])
         self.assertIn('aria-current="page">Dashboard</a><a href="/setup/">System</a>', page)
         self.assertNotIn("ctcss_rx", js, "an RX tone is shown or set somewhere")
         # the squelch level, in its own panel and nowhere else on the page: a slider of whole steps from 1 to 8, and its button

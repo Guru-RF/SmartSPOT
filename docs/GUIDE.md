@@ -71,6 +71,14 @@ Then write the card and start the unit:
 [What the unit does when it starts](../image/README.md#what-the-unit-does-when-it-starts) ·
 [Finding a unit that has no screen](../image/README.md#finding-a-unit-that-has-no-screen)
 
+## A newer version on a unit you have
+
+The images 1.0.0 and 1.1.0 take a newer version as a new SD card. An image made after
+them has an **Update** tab on the dashboard: it can take a newer version of the
+SmartSPOT program, and newer versions of the system's packages, while the card stays in
+the unit. What the tab does, what happens when an update is interrupted, and how to go
+back: [UPDATE.md](UPDATE.md).
+
 ## Data under the voice
 
 SmartSPOT can send a short data frame under the voice of what it transmits:

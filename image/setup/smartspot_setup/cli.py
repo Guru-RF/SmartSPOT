@@ -26,6 +26,19 @@
     setup-code [--new|--set]  the setup code the pages on your network ask for;
                               --new: a fresh one made by the unit; --set: your
                               own, on standard input
+    update-check              is there a newer release of SmartSPOT, with an update
+                              for this unit?
+    update-fetch VERSION      download that update and check it
+    update-take FILE          or take one that was copied to the unit, with its
+                              list of sums beside it (FILE.sha256)
+    update-apply VERSION      put it in place; the unit runs it after a restart
+    update-back               the files from before the last update in place again
+    system-check              which packages of the system would be updated
+    system-apply ID           update exactly those; system-check says the ID
+
+The Update tab of the dashboard has the controller start the same commands
+(update.py, packages.py). update-recover, which undoes an update that was
+interrupted, is run by systemd and not listed above.
 
 The System page asks three more of it through its controller, which starts them in
 a unit of their own: tailscale-join (a login link, waited for there),
@@ -40,21 +53,25 @@ setup-show prints the passphrase of the setup network, and setup-code the
 setup code, because that is what they are for.
 """
 import json
+import os
 import signal
 import sys
 
-from . import config, factory, nodeconf, provision, sshkeys, tailhttps, tailscale, validate
+from . import config, factory, nodeconf, packages, provision, sshkeys, tailhttps, tailscale, update, validate
 from .daemon import ask
 from .env import from_process
 from .netctl import Net
 from .store import State, ensure_claim, ensure_identity
 from .validate import Refused, clean
 
+UPDATES = {"update-check": (update.check, ""), "update-fetch": (update.fetch, "VERSION"), "update-take": (update.take, "FILE"),
+           "update-apply": (update.apply, "VERSION"), "update-back": (update.back, ""), "update-recover": (update.recover, ""),
+           "system-check": (packages.check, ""), "system-apply": (packages.apply, "ID")}      # what is done, and with which argument
 TAKES_INPUT = {"wifi-add": 256, "ssh-add": 16384, "tailscale-up": 512, "setup-passphrase": 256, "setup-code": 256}
 COMMANDS = ("status", "wifi-add", "wifi-list", "wifi-forget", "wifi-retry", "wifi-country", "callsign", "hostname",
             "ssh-add", "ssh-remove", "tailscale-login", "tailscale-up", "tailscale-wait", "tailscale-down",
-            "tailscale-join", "tailscale-disconnect", "tailscale-https", "setup-show", "setup-passphrase", "setup-ap", "setup-code", "provision")
-UNLISTED = ("tailscale-wait", "tailscale-join", "tailscale-disconnect", "tailscale-https")      # what the controller starts in a unit of their own
+            "tailscale-join", "tailscale-disconnect", "tailscale-https", "setup-show", "setup-passphrase", "setup-ap", "setup-code", "provision", *UPDATES)
+UNLISTED = ("tailscale-wait", "tailscale-join", "tailscale-disconnect", "tailscale-https", "update-recover")    # what only the controller and systemd start
 
 
 def say(text=""):
@@ -122,6 +139,25 @@ def show_status(env, as_json):
         say("  log in at " + ts["login_url"])
     if ts.get("boot") is False:
         say("  problem   not switched on for every start: after a restart of the unit it is off the tailnet")
+
+
+def updates(env, cmd, args):
+    """The software update and the system update, one step of them."""
+    do, wants = UPDATES[cmd]
+    if len(args) != (1 if wants else 0):
+        raise Refused(("usage: %s %s" % (cmd, wants)).strip())
+    os.umask(0o022)                     # what is put in place is for everybody to read, whatever shell this was started from
+    got = do(env, *args)
+    if got is None:
+        return
+    say(got["said"])
+    if got["state"] in ("listed", "done"):
+        for name, was, then in got["packages"]:
+            say("  %s  %s -> %s" % (name, was, then))
+    if got.get("kept"):
+        say("These stay as they are: " + " ".join(got["kept"]))
+    if got["state"] == "listed":
+        say("To update them: smartspot-helper system-apply " + got["id"])
 
 
 def stoppable():
@@ -290,6 +326,8 @@ def inner(env, cmd, args, data):
                 factory.close(env)                  # somebody has the code now (the controller does this itself: factory.py)
             say("Setup code    : " + code)
             say("Then open     : http://%s.local/ on your own network" % (local_name(env) or "smartspot"))
+    elif cmd in UPDATES:
+        updates(env, cmd, args)
     elif cmd == "provision":
         if args:
             raise Refused("usage: provision")

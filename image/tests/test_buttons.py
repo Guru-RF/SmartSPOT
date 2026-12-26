@@ -581,7 +581,7 @@ class Pages(test_dash.Fixture):
 
 
 class Page(unittest.TestCase):
-    """The three files of the dashboard, as they are in the repository (what they do: tests/web/buttons_test.js, and the browser)."""
+    """The files of the dashboard, as they are in the repository (what they do: tests/web/buttons_test.js, and the browser)."""
     WEB = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "web")
 
     def read(self, name):
@@ -591,7 +591,7 @@ class Page(unittest.TestCase):
     def test_the_tab_is_between_links_and_dtmf_and_for_who_is_signed_in(self):
         page, js, css = self.read("index.html"), self.read("app.js"), self.read("style.css")
         self.assertEqual(re.findall(r'<button class="tab[^"]*" data-page="(\w+)">([^<]+)<', page),
-                         [("control", "Control"), ("links", "Links"), ("buttons", "Buttons"), ("dtmf", "DTMF"), ("ctcss", "CTCSS"), ("radio", "Radio"), ("system", "System")])
+                         [("control", "Control"), ("links", "Links"), ("buttons", "Buttons"), ("dtmf", "DTMF"), ("ctcss", "CTCSS"), ("radio", "Radio"), ("system", "System"), ("update", "Update")])
         self.assertEqual(re.findall(r'\n<div id="page-(\w+)"', page), ["control", "system", "links", "buttons", "dtmf", "ctcss", "radio"])
         control = page[page.index('id="page-control"'):page.index('id="page-system"')]
         self.assertLess(control.index('id="shortcuts"'), control.index('id="linkGrid"'), "the buttons are above the links")

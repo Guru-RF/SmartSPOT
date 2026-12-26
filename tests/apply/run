@@ -10,7 +10,9 @@
 #                             packages the Makefile asks for, Debian 13 as the other one
 #   SMARTSPOT_TESTS=image     the tests container of image/tests/run (default: the one it made)
 #   OUT=/some/dir             the build, the logs and the journals (default: build/tests-apply-rig)
-#   RIG_TEST=/src/...         another file of tests on the same unit (tests/power/run)
+#   RIG_TEST=/src/...         another file of tests on the same unit (tests/power/run, tests/update/run)
+#   RIG_CLASSES="A B"         ... and its classes, each in a container of its own when none is named
+#   RIG_VERSION=1.2.3         the version that the hotspot program says it is (default: rig)
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SRC=$(dirname "$(dirname "$HERE")")
@@ -20,7 +22,7 @@ TESTS=${SMARTSPOT_TESTS:-$(podman images -q --filter reference=localhost/smartsp
 [ -n "$TESTS" ] || { echo "run: no tests container; image/tests/run makes it" >&2; exit 1; }
 mkdir -p "$OUT"
 
-podman run --rm --network none --security-opt label=disable --tmpfs /tmp:rw,mode=1777,exec \
+podman run --rm --network none --security-opt label=disable --tmpfs /tmp:rw,mode=1777,exec -e "RIG_VERSION=${RIG_VERSION:-rig}" \
     -v "$SRC:/src:ro" -v "$OUT:/rig" "$BUILDER" sh -euc '
         lib=/usr/lib/$(gcc -print-multiarch)
         mkdir -p /rig/static /tmp/b
@@ -29,14 +31,15 @@ podman run --rm --network none --security-opt label=disable --tmpfs /tmp:rw,mode
         cp -a /src/src /src/tools /src/Makefile /tmp/b/
         find /tmp/b -name "*.o" -delete
         make -C /tmp/b test-app VOCODER_BACKEND=none    # tools/ah-test.c with the real libraries: that it can be built, it is for a real board
-        make -C /tmp/b -j"$(nproc)" smartspotd VOCODER_BACKEND=none VERSION=rig PKG_CONFIG=/src/tests/apply/fake-pkg-config
+        make -C /tmp/b -j"$(nproc)" smartspotd VOCODER_BACKEND=none VERSION="$RIG_VERSION" PKG_CONFIG=/src/tests/apply/fake-pkg-config
         install -m 755 /tmp/b/smartspotd /rig/smartspotd' >"$OUT/build.log" 2>&1 || { tail -n 30 "$OUT/build.log"; exit 1; }
 
 rig() {     # rig LOG TESTS...   in a container of their own
     local log=$OUT/$1.log name=smartspot-rig-$$-$1 rc=0
     shift
+    # SYS_PTRACE: root on a card can ask which program a process of another user is, and the setup service does (update.py)
     podman run -d --rm --name "$name" --network none --systemd=always --security-opt label=disable \
-        --cap-add NET_ADMIN,NET_RAW,SYS_ADMIN,SYS_NICE --sysctl net.ipv4.ip_forward=1 \
+        --cap-add NET_ADMIN,NET_RAW,SYS_ADMIN,SYS_NICE,SYS_PTRACE --sysctl net.ipv4.ip_forward=1 \
         -v "$SRC:/src:ro" -v "$OUT:/rig:ro" --entrypoint /lib/systemd/systemd "$TESTS" >/dev/null
     for _ in $(seq 50); do
         podman exec "$name" systemctl is-system-running 2>/dev/null | grep -Eq "running|degraded" && break
@@ -53,7 +56,7 @@ if [ $# -gt 0 ]; then
     rig some "$@" || status=1
     logs=(some)
 else
-    logs=(Once When Asked Not Back Radio Tones Band AutoBand Monitors Buttons Meters Together Parrot)
+    read -ra logs <<<"${RIG_CLASSES:-Once When Asked Not Back Radio Tones Band AutoBand Monitors Buttons Meters Together Parrot}"
     pids=()
     for c in "${logs[@]}"; do rig "$c" "$c" & pids+=($!); done
     for p in "${pids[@]}"; do wait "$p" || status=1; done

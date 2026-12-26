@@ -9,6 +9,7 @@ enable smartspot-setup.service
 enable smartspot-provision.service
 enable smartspot-hostkeys.service
 enable smartspot-hostname.service
+enable smartspot-update-recover.service
 enable smartspotd.service
 enable smartspot-hdmi.service
 enable smartspot-hdmi-access.socket

@@ -20,7 +20,7 @@ in [`REMOTEPTT.md`](REMOTEPTT.md) is a proposal with no listener. This file is
 | Reader | Where | Who may do what |
 |---|---|---|
 | **Standalone daemon** (source install) | the control port: `[control] enabled = on` (default off), `bind` default `127.0.0.1:9999`; raw newline-JSON or WebSocket on the same port (§1). With `web_root` set, that port also serves the dashboard at `/` | The everyday commands of §7 work without signing in. `get_config`, `set_config`, `reconnect`, `reset_cert`, `service` and the alias commands need the daemon's own login (below), per connection |
-| **SD card image** | `http://<unit>/` on the local network, port 80 (the setup service). `/` leads to `/dashboard/` when the dashboard can be shown, else to `/setup/`; `/setup/` is always there | A guest gets the Monitor only: `GET /dashboard/monitor` and the coarser `GET /dashboard/meter`, with no control connection and no listening. Who signs in with the unit's setup code gets `/dashboard/ws` (passed on to the daemon's control port), the Links, Buttons and Radio tabs, and the System page at `/setup/` |
+| **SD card image** | `http://<unit>/` on the local network, port 80 (the setup service). `/` leads to `/dashboard/` when the dashboard can be shown, else to `/setup/`; `/setup/` is always there | A guest gets the Monitor only: `GET /dashboard/monitor` and the coarser `GET /dashboard/meter`, with no control connection and no listening. Who signs in with the unit's setup code gets `/dashboard/ws` (passed on to the daemon's control port), the Links, Buttons, Radio and Update tabs, and the System page at `/setup/`. A guest's Update tab says which version runs, and nothing else |
 | **The same pages over a tailnet** (image, optional) | `https://<unit>.<tailnet>.ts.net/`: Tailscale Serve on 443, inside the tailnet only, to the setup service on `127.0.0.1:8443`. The owner switches it on, on the System page | The same setup-code sign-in; who the tailnet says is asking is not used. A few actions are local-network only (below) |
 
 - **Two ports, two programs.** On the card image the daemon's control port is
@@ -98,7 +98,11 @@ for a browser signed in with the setup code; the unit's controller edits the con
 file, and the daemon takes the change over by itself when nothing is going on — `src/apply.h`,
 `image/README.md`), with the same shape of
 `config` as `get_config` gives (`node`, `networks`, `slots`; secrets as `"***"` or `""`) so
-that the page draws the same cards. Its address lookup (`POST /dashboard/lookup`) is the setup
+that the page draws the same cards. The Update tab is the setup pages' as well
+(`GET`/`POST /dashboard/update`, [`UPDATE.md`](UPDATE.md)): `GET` gives a browser that is not
+signed in `{"ok":true,"running":"<version>"}` and nothing more, and who is signed in also what is
+installed, what is under way and what there is to update; `POST` (`token`, `op`, `of`) begins one step
+(`check`, `fetch`, `apply`, `system-check`, `system-apply`) and needs the session. Its address lookup (`POST /dashboard/lookup`) is the setup
 pages' too: they ask a service the unit's owner named, and nothing of it reaches this port. The
 dashboard's own System tab (the daemon's configuration and `service`) is not offered there; the
 card's System page is a page of the setup service at `/setup/` (Entry points). Because the

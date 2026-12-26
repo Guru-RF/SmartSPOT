@@ -56,7 +56,7 @@ jobs:
         run: image/release/runner-setup --tools
       # in the pinned Debian of the image builds (libgpiod 2), as an unprivileged user; the plugin's two trees
       # from their pinned archives, by their digests
-      - name: make, make test, make test-web
+      - name: make, make test, make test-web, make test-update
         env:
           VOCODER: ${{ matrix.vocoder }}
         run: .github/scripts/program-tests "$VOCODER"

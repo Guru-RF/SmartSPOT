@@ -214,6 +214,19 @@ TailChaser was taken for it. `build.sh`, `customize.sh`, `pins.conf`, `verify`,
 - Whether such an image may be given to anybody is open (patents, GPL source
   obligations, the project's own licence). It is built for its owner only.
 
+### The software update and the system update (December 2026)
+
+Written for SmartSPOT, December 2026, from nothing else; no file of another
+project is in it.
+
+- `image/setup/smartspot_setup/blob.py`, `update.py` and `packages.py`, the unit
+  `image/systemd/smartspot-update-recover.service`, `tools/update_blob.py` with the
+  target `update-blob` of the Makefile, `web/update.js` and `web/update.css`, and the
+  tests (`image/tests/test_update.py`, `tests/update/`, `tests/web/update_test.js`).
+- The packages are updated by the system's own `apt-get` and `dpkg`, which are
+  Debian's and not in this tree. What `apt-get` 3.0.4 says and does was looked at with
+  packages made up for it, in a container without a network.
+
 ### The screen at the unit and the boot logo (December 2026)
 
 Written for SmartSPOT, on its source as it was in December 2026; nothing

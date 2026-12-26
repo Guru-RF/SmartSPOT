@@ -79,6 +79,13 @@ And for private HTTPS, these pages on the unit's tailnet, to be switched on or o
 ("tailscale-https"): tailhttps.py, by the helper in the same way. The one name the
 pages answer for there is written down here and only for root ("tailscale-front"):
 the pages cannot choose it.
+
+For the Update tab they ask which version of the hotspot program runs and what
+is under way ("update-get", which changes nothing), and for one step of the
+software update or of the system update to begin ("update-do"): update.py and
+packages.py, by the helper in a unit of its own. Where an update comes from and
+what is put where is decided there; the pages name a step, and the version or the
+list of packages that they showed, which is only compared.
 """
 import json
 import os
@@ -89,7 +96,7 @@ import struct
 import sys
 import time
 
-from . import VERSION, buttons, config, dash, factory, links, netinfo, nodeconf, radio, retire, sshkeys, tailhttps, tailscale, unitname
+from . import VERSION, buttons, config, dash, factory, links, netinfo, nodeconf, radio, retire, sshkeys, tailhttps, tailscale, unitname, update
 from .apply import Apply
 from .env import from_process
 from .fsm import Fsm
@@ -103,7 +110,7 @@ CHECKS = (30, 2.0)              # setup codes compared: this many at once, then 
 MAX_REQUEST = 32 * 1024
 NETINFO_FRESH = 2.0             # s one look at the interfaces counts for (netinfo.py)
 # Requests that change nothing: the only ones after which a grant for Shut down that was given without the setup code still counts.
-QUIET = ("status", "ping", "netinfo", "links-get", "buttons-get", "radio-get", "tailscale-get", "first-off-get", "first-off", "power")
+QUIET = ("status", "ping", "netinfo", "links-get", "buttons-get", "radio-get", "tailscale-get", "update-get", "first-off-get", "first-off", "power")
 # What the page of the setup network does without the setup code and that gives nobody the code: done, it leaves a card as the image
 # made it as such (factory.py). Any other request that is done closes that for good (an SSH key too: its holder may use sudo).
 STAYS_NEW = ("wifi", "wifi-forget", "retry", "country", "setup-passphrase")
@@ -124,6 +131,7 @@ class Controller:
         self.net = Net(env, self.state, self.cfg, logger)
         self.links = Apply(env, self.state, clock, logger)
         self.power = Power(env, self.state, clock, logger)
+        self.versions = update.Versions(env)
         self.fsm = None
         self.obs = None
         self.said = None
@@ -453,6 +461,13 @@ class Controller:
                     raise
                 tones = None
             return dict({"ok": True}, **radio.get(env), ctcss=tones), False
+        if op == "update-get":
+            return dict({"ok": True}, **update.look(env, self.versions)), False
+        if op == "update-do":
+            do, of = self._text(req, "do", 16), self._text(req, "of", 40)
+            update.ask(env, do, of)
+            self.log("update: %s%s was asked for" % (do, " of " + clean(of, 40) if of else ""))
+            return {"ok": True}, False
         if op == "netinfo":
             return {"ok": True, "net": self._netinfo()}, False
         if op == "tailscale-get":
