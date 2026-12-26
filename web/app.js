@@ -266,6 +266,27 @@ function renderNow() {
   const tk = S._talker, here = !!tk && !!tk.target && tk.slot === sel.slot && tk.target === sel.target;      /* where the line above says */
   const who = !tk ? '' : tk.alias || (tk.callsign ? tk.callsign + (tk.name ? ' · ' + tk.name : '') : tk.dmr_id ? `DMR ID ${tk.dmr_id}` : '');
   $('talker').textContent = !tk ? '' : '▶ ' + (who ? who + (here ? '' : ' · ' + airWhere(tk)) : airWhere(tk));
+  /* station-heard */
+  {
+    /* Who is on the air here, as the station itself says it with a data frame under its voice ([subaudio] input). For this
+       opening of the squelch only: the next one is nobody's until the unit says whose it is. No frame: nothing. The map is
+       a link, and nothing of it is loaded here. */
+    if (!S.radio || !S.radio.cos_open) S.station = null;
+    const s = S.station && S.station.call ? S.station : null, p = s && s.position, link = $('stationWhere');
+    $('stationHeard').hidden = !s; link.hidden = !p;
+    if (s) {
+      const radio = [s.radio || (s.type ? 'type ' + s.type : ''), s.firmware ? 'fw ' + s.firmware : ''].filter(Boolean).join(' ');
+      const says = [radio, s.power_w ? s.power_w + ' W' : ''].filter(Boolean).join(', ');
+      $('stationWho').textContent = `${s.call}${says ? ' — ' + says : ''} · level ${audDb(s.level_db)} · ${s.frames} frame${s.frames === 1 ? '' : 's'}${p ? ' ·' : ''}`;
+    }
+    if (p) {                                         /* ambiguity 0..4: how much the station took off, so that many digits fewer, and further out */
+      const [digits, zoom] = [[5, 15], [3, 14], [2, 12], [1, 9], [0, 6]][p.ambiguity] || [0, 6];
+      const lat = p.lat.toFixed(digits), lon = p.lon.toFixed(digits), of = (v, plus, minus) => v.replace('-', '') + (v < 0 ? minus : plus);
+      link.textContent = `${of(lat, ' N', ' S')}, ${of(lon, ' E', ' W')}`;
+      link.href = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=${zoom}/${lat}/${lon}`;
+    }
+  }
+  /* station-heard */
   $('freq').textContent = (S.radio && S.radio.freq_hz)
     ? `${fmtFreq(S.radio.freq_hz)}${S.radio.freq_tx_hz && S.radio.freq_tx_hz !== S.radio.freq_hz ? ' RX / ' + fmtFreq(S.radio.freq_tx_hz) + ' TX' : ''} · ${(S.radio.bandwidth || '').replace(/^./, c => c.toUpperCase())}${S.radio.ctcss_tx && S.radio.ctcss_tx !== 'off' ? ' · TX tone ' + S.radio.ctcss_tx + ' Hz' : ''}`
     : '';

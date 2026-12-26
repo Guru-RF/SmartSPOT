@@ -109,6 +109,61 @@ T('who talks is told with the network and the number it is for, or without one w
   ok(!/undefined|NaN|null|TG 0/.test(list(B).join(' ')), 'nonsense in the list: ' + list(B).join(' | '));
 });
 
+/* ---- the station that is heard on the radio here ---- */
+const station = (more) => Object.assign({ decode: true, call: 'ON4XXX', radio: 'PortaRF', type: 1, firmware: '1.2.3', power_w: 5, frames: 1, level_db: -30.2, total_frames: 17 }, more);
+const NOBODY = station({ call: '', radio: '', type: 0, firmware: '', power_w: 0, frames: 0, level_db: 0 });
+const says = (B) => B.el('stationHeard').hidden ? null : [B.el('stationWho').textContent, B.el('stationWhere').hidden ? null : B.el('stationWhere').textContent, B.el('stationWhere').hidden ? null : B.el('stationWhere').href];
+T('the station that is heard: what its own frame says, for as long as the squelch is open, and nothing without one', async () => {
+  const B = await open();
+  const snap = (st, open = true) => { const s = Object.assign(STATE(), st ? { station: st } : {}); s.radio.cos_open = open; s.engine.state = open ? 'rx' : 'idle'; B.ws().say(s); };
+  eq(says(B), null, 'a hotspot program that knows nothing of it');
+  snap(NOBODY); eq(says(B), null, 'a carrier, and nobody has said who it is');
+  snap(station()); eq(says(B), ['ON4XXX — PortaRF fw 1.2.3, 5 W · level −30 dBFS · 1 frame', null, null], 'the station line');
+  snap(station({ frames: 2, position: { lat: 51.21944, lon: 2.89721, ambiguity: 0, heard: 1773490014 } }));
+  eq(says(B), ['ON4XXX — PortaRF fw 1.2.3, 5 W · level −30 dBFS · 2 frames ·', '51.21944 N, 2.89721 E', 'https://www.openstreetmap.org/?mlat=51.21944&mlon=2.89721#map=15/51.21944/2.89721'], 'and where it is');
+  for (const [position, text, url] of [
+    [{ lat: -33.9249, lon: 18.42409, ambiguity: 2 }, '33.92 S, 18.42 E', '?mlat=-33.92&mlon=18.42#map=12/-33.92/18.42'],
+    [{ lat: 40.7128, lon: -74.00601, ambiguity: 1 }, '40.713 N, 74.006 W', '?mlat=40.713&mlon=-74.006#map=14/40.713/-74.006'],
+    [{ lat: 40.7128, lon: -74.00601, ambiguity: 3 }, '40.7 N, 74.0 W', '?mlat=40.7&mlon=-74.0#map=9/40.7/-74.0'],
+    [{ lat: -0.3, lon: 0.4, ambiguity: 4 }, '0 N, 0 E', '?mlat=-0&mlon=0#map=6/-0/0']]) {
+    snap(station({ position })); eq(says(B).slice(1), [text, 'https://www.openstreetmap.org/' + url], `less of it: ${position.ambiguity}`);
+  }
+  snap(station({ radio: '', type: 240, firmware: '0.9.0', power_w: 0 })); eq(says(B), ['ON4XXX — type 240 fw 0.9.0 · level −30 dBFS · 1 frame', null, null], 'a radio without a name, no power, and no place any more');
+  snap(station({ radio: '', type: 0, firmware: '', power_w: 0.5 })); eq(says(B)[0], 'ON4XXX — 0.5 W · level −30 dBFS · 1 frame', 'its power alone');
+  snap(station({ radio: '', type: 0, firmware: '', power_w: 0 })); eq(says(B)[0], 'ON4XXX · level −30 dBFS · 1 frame', 'its callsign alone');
+  B.ws().say({ type: 'talker', ts: 1, slot: 1, network: 'svxlink', target: 8, callsign: 'N0AAA', name: '', active: true });
+  eq([says(B)[0], heard(B)], ['ON4XXX · level −30 dBFS · 1 frame', '▶ N0AAA'], 'beside who talks on a link');
+  air(B, false); eq(says(B), null, 'the squelch closed');
+  air(B, true); eq(says(B), null, 'the next carrier is not that station until it is said');
+  snap(station({ call: 'ON6URE/P' })); eq(says(B)[0].split(' ')[0], 'ON6URE/P', 'another one');
+  snap(NOBODY); eq(says(B), null, 'opened again before this page saw it closed');
+  snap(station(), false); eq(says(B), null, 'the rest of an over: the squelch is closed');
+  snap(station()); B.ws().close(); await B.run(5); eq(says(B), null, 'the connection is gone');
+});
+
+T('a guest sees the station too, and not longer than the carrier is there', async () => {
+  const st = STATE(); let now;
+  const B = await open({ session: 401, reply: {
+    '/dashboard/meter': () => [200, Object.assign({ v: 1, seq: 1, in: null, out: null }, now ? { now } : {}), 20],
+    '/dashboard/monitor': () => [200, { v: 1, ok: true, seq: 0, hello: HELLO, state: JSON.parse(JSON.stringify(st)), events: [] }, 20] } });
+  const set = (o, station) => { Object.assign(st.radio, { cos_open: o, rssi: -1 }); st.engine.state = o ? 'rx' : 'idle'; st.station = station; now = { state: st.engine.state, cos_open: o, rssi: -1 }; };
+  set(true, station({ position: { lat: 51.21944, lon: 2.89721, ambiguity: 0, heard: 5 } })); await B.run(1600);
+  eq(says(B).slice(0, 2), ['ON4XXX — PortaRF fw 1.2.3, 5 W · level −30 dBFS · 1 frame ·', '51.21944 N, 2.89721 E'], 'the station line');
+  set(false, NOBODY); await B.run(450); eq(says(B), null, 'gone half a second after the squelch closed');
+  set(true, NOBODY); await B.run(1600); eq(says(B), null, 'the next one says nothing');
+});
+
+T('where a station is, is a link and nothing else: a new tab, and no word of this page to it; no map, picture or script of elsewhere', async () => {
+  const web = (f) => require('fs').readFileSync(require('path').join(process.env.WEB_DIR || require('path').join(__dirname, '../../web'), f), 'utf8');
+  const html = web('index.html'), block = (t, a) => t.split(a);
+  const h = block(html, '<!-- station-heard -->'), j = block(web('app.js'), '/* station-heard */');
+  eq([h.length, j.length], [3, 3], 'one block in each file, between its two marks');
+  ok(/<a id="stationWhere" target="_blank" rel="noopener noreferrer" hidden><\/a>/.test(h[1]), 'the link: ' + h[1]);
+  ok(!/<(img|script|iframe|link|object|embed|video|audio|source)\b|\bsrc=/i.test(h[1]), 'something that is loaded: ' + h[1]);
+  ok(!/innerHTML|fetch\(|createElement|\.src\b|import\b|XMLHttpRequest|new Image/.test(j[1]), 'text and an address, and nothing that is loaded: ' + j[1]);
+  ok(![...html.matchAll(/<(?:script|img|iframe|link|object|embed)\b[^>]*(?:src|href)="([^"]*)"/g)].some(m => /^(https?:)?\/\//.test(m[1])), 'the page itself loads something from elsewhere');
+});
+
 /* ---- who talks on BrandMeister ---- */
 T('who talks on BrandMeister: what the station says it is, else its callsign and name, else its DMR id; on the line of its over', async () => {
   const B = await open();

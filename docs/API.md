@@ -183,7 +183,7 @@ All events have `type` + `ts`. Field set per type:
 
 | `type` | fields | source in daemon |
 |---|---|---|
-| `state` | full snapshot (§6) | on connect / after `get_state` / after another channel was set (`src/radioctl.c`) |
+| `state` | full snapshot (§6) | on connect / after `get_state` / after another channel was set (`src/radioctl.c`) / when `station` changed: a frame was taken, or its opening of the squelch is over |
 | `link` | `network, slot, label, connected` (bool) | `engine_on_net_status`, `*_CONNECTED/DISCONNECTED` |
 | `talker` | `network, slot, target?, callsign, name, dmr_id?, alias?, update?, active` (bool) | whose over plays here: `in_over_tell()`, `in_over_done()`. BrandMeister: `dmr_id` is the DMR id of the station whose stream it is, `alias` the DMR Talker Alias that station sends with it, once it was received whole and valid (plain text, at most 112 bytes; a client shows it as text). `update: true`: more of who the same over is (an alias that came late): the client changes what it showed for that over, it is no new one |
 | `select` | `slot, network, target, label, locked, source` | `dispatch()` CMD_SELECT_TG / boot / `default_call` |
@@ -256,10 +256,30 @@ Whether there is a carrier is told by `tx`, the snapshot and the `carrier` of a 
   "talker": { "active": true, "slot": 2, "network": "brandmeister", "target": 206,
               "callsign": "N0CALL", "name": "Robin" },  // live inbound over, else null; no target: not known
                                                        // BrandMeister also dmr_id, and alias once one came
+  "station": { "decode": true, "call": "ON4XXX", "radio": "PortaRF", "type": 1, "firmware": "1.2.3", "power_w": 5,
+               "frames": 2, "level_db": -30.0, "total_frames": 17,      // who is heard on the radio here: below
+               "position": { "lat": 51.21944, "lon": 2.89721, "ambiguity": 0, "heard": 1773490014 } },
   "audio": { "auto_duck": true, "auto_duck_pct": 5, "roger_beep": true,
              "roger_beep_min_sec": 3, "output_delay_ms": 100, "trim_end_ms": 50 }
 }
 ```
+
+**`station`** is what a station that is heard on the radio here says of itself, with
+[a data frame under its voice](SUBAUDIO.md#a-stations-own-frame). It is always there, with an empty `call` while nobody
+has said who it is, and it lasts for one opening of the squelch.
+
+| field | |
+|---|---|
+| `decode` | such frames are read here: `[subaudio] input = true`, and a sample rate it can be done at |
+| `call` | the station's callsign, `""`: not known, and then all the others but `decode` and `total_frames` are empty or 0 |
+| `radio`, `type` | the name of its radio, `""` when the number has none here, and the number, 0: not said |
+| `firmware` | `"1.2.3"`, `""`: not said |
+| `power_w` | watts, 0: not said |
+| `frames`, `level_db` | frames taken in this opening of the squelch, and how strong the data of the last one came in (RMS, dBFS) |
+| `total_frames` | frames taken since the daemon started |
+| `position` | only when the station has said where it is: degrees (north and east positive), `ambiguity` 0 to 4 (nothing, a tenth of a minute, a minute, ten minutes, a degree taken off), and when it was `heard`, in seconds since 1970 |
+
+Nothing in such a frame proves who sent it. `GET /dashboard/monitor` has the same object for a guest.
 
 ---
 

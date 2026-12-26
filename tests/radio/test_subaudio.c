@@ -3,10 +3,10 @@
  * that cuts off below 300 Hz; a finder of CTCSS tones that looks for every tone of the table finds none in it, and
  * still finds a tone that is there; and the hotspot sends its frames from what it is doing at that moment.
  *
- * The receiver here is not the program's: there is none in it. It is written from docs/SUBAUDIO.md, and the frames
- * it is first shown are those of that document, which another implementation of the same text made (the vectors
- * below). Real subaudio.c, ctcss.c, emphasis.c, txlevel.c, audio.c, engine.c and radio.c on the stand-ins of
- * rig.c. */
+ * The receiver here is not the program's, which takes only what a station sends about itself (test_station.c). It is
+ * written from docs/SUBAUDIO.md, and the frames it is first shown are those of that document, which another
+ * implementation of the same text made (the vectors below). Real subaudio.c, ctcss.c, emphasis.c, txlevel.c, audio.c,
+ * engine.c and radio.c on the stand-ins of rig.c. */
 #include "page.h"
 #include "audio.h"
 #include "ctcss.h"
@@ -685,6 +685,8 @@ static bool refused(const char *conf)
 	t_log_reset();
 	return no;
 }
+
+#define ON "[subaudio]\nenable = true\n"
 
 static void the_hotspot(void)
 {

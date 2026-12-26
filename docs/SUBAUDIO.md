@@ -6,12 +6,16 @@ are on, and which station is heard. A radio with no decoder hears the voice as b
 
 This is a new on-air format. It is this project's own: nothing of it was taken from
 another program or firmware. This document is meant to be enough to build a receiver
-or another transmitter from. The transmitter is `src/subaudio.c`; there is no receiver
-in the daemon. The one in `tests/radio/test_subaudio.c` was written from this text.
+or another transmitter from. The transmitter is `src/subaudio.c`. The daemon has no
+receiver for this frame; the one in `tests/radio/test_subaudio.c` was written from this
+text. What the daemon can receive is the frame a station sends about itself, on the same
+signal: [A station's own frame](#a-stations-own-frame).
 
 **Status.** PortaRF decoded a frame sent on the air on 2026-12-25. The hotspot sends
-the frame by default unless `[subaudio] enable = false`. Run the software tests with
-`make -C tests/radio test`. See [What is not known](#what-is-not-known) for open checks.
+the frame by default unless `[subaudio] enable = false`. Reading a station's own frame is
+off by default (`[subaudio] input`) and was shown in software only: none was received
+from the air. Run the software tests with `make -C tests/radio test`. See
+[What is not known](#what-is-not-known) for open checks.
 
 ## In short
 
@@ -112,7 +116,7 @@ is there so that the first symbol of the sync word has a symbol before it.
 
 | bits | |
 |---|---|
-| `vv` | version: 0. A receiver drops a frame of a version it does not know. |
+| `vv` | version: 0. A receiver drops a frame of a version it does not know. Version 1 is [a station's own frame](#a-stations-own-frame). |
 | `mmm` | mode: 0 idle, 1 SvxLink, 2 D-STAR, 3 DMR, 4 YSF, 5 EchoLink, 6 AllStar, 7 another |
 | `T` | a talkgroup follows |
 | `R` | a signal report follows |
@@ -354,6 +358,82 @@ leaks through, which users of 250.3 Hz know. Small speakers give little at 280 H
 This was worked out, not listened to. If it is heard too much, `level_db` goes down to
 -45; the receiver above still had every frame at that level without noise.
 
+## A station's own frame
+
+A station's radio can send a frame under its own voice while it talks to the hotspot. It
+says who is talking, with what radio and how much power, and in another frame where the
+station is. The format is TailChaser's, in its
+[SUBAUDIO-INPUT.md](https://github.com/Guru-RF/TailChaser/blob/main/docs/SUBAUDIO-INPUT.md).
+The signal is the one above, up to the header: the same carrier, pulse, sync word, Golay
+code, interleaving, scrambling and CRC. The header has version 1, and from there on it is
+another frame:
+
+    v v  k k k  n n  f f f f f
+
+| bits | |
+|---|---|
+| `vv` | version: `01` |
+| `kkk` | kind: 0 is what the station is, 1 is where it is. A receiver drops the others. |
+| `nn` | how many words N the body has: 0 is 6, 1 is 8, 2 is 10, 3 is 12 |
+| `fffff` | not looked at |
+
+The body is `3·N/2` bytes. The last two are the CRC, over two bytes that hold the header
+(`0000vvkk knnfffff`) and the body up to the CRC.
+
+| bytes of kind 0 | | in a frame of |
+|---|---|---|
+| 6 | the station's callsign, as above | 6, 8, 10, 12 words |
+| 1 | its power, `eemmmmmm`: `m · 10^(e−2)` watts; `m` = 0 is not said | 6, 8, 10, 12 words |
+| 1 | the type of its radio: 1 is PortaRF, 2 SmartSPOT, 3 RT-950 Pro (Ferrite), 0 is not said; any other is shown as a number | 8, 10, 12 words |
+| 2 | its firmware, 5, 5 and 6 bits: major, minor, patch; 0.0.0 is not said | 8, 10, 12 words |
+| 3 or 6 | for fields to come, not looked at | 10, 12 words |
+
+| bytes of kind 1 | | in a frame of |
+|---|---|---|
+| 6 | the station's callsign | 10 words, and no other |
+| 3 | latitude, two's complement: `v · 90 / 2^23` degrees, north positive | |
+| 3 | longitude, two's complement: `v · 180 / 2^23` degrees, east positive | |
+| 1 | low three bits: how much was taken off the position: 0 nothing, 1 a tenth of a minute, 2 a minute, 3 ten minutes, 4 to 7 a degree | |
+
+A position of exactly 0 north, 0 east is dropped: that is a GPS receiver without a fix.
+
+### What the hotspot does with it
+
+With `[subaudio] input = true`:
+
+- It looks for frames in what the sound card gives, before the tone squelch, the
+  de-emphasis and the voice gate. It looks while the squelch is closed too, so a frame is
+  whole when the squelch opened after it began. It does not look while it transmits.
+- **A frame counts** when it ends while the squelch is open, or while the end of that over
+  is still coming in. Any other is dropped. So is a frame of version 0: it is of another
+  hotspot or a repeater, and names that and not the station.
+- **What is known lasts for one opening of the squelch.** Who talks in the next one is
+  somebody else until that station says who it is.
+- **It is shown on the dashboard**, and is `station` in the status
+  ([API.md](API.md#6-state-snapshot-state-event--get_state-result)): callsign, radio,
+  firmware, power, level, how many frames, and a position as a link to a map. The page
+  loads nothing for it. A guest who may look at the dashboard sees it as well.
+- **It is not sent on.** What goes to the links, and what the parrot repeats, passes the
+  high-pass that the voice passes when the hotspot transmits: 40 dB down at 300 Hz and
+  everywhere below. It costs the voice what it costs there (above). *Listen* on the
+  dashboard gives the receiver as the sound card has it, with the frame.
+
+It goes nowhere else. It is not in the hotspot's own frame, whose four flags stay 0, not
+in the log, and not sent to any network. Nothing in a frame proves who sent it, so
+nothing in the hotspot depends on it.
+
+The squelch is the radio module's. With software CTCSS a carrier without the right tone
+opens it too, and a station that is not let through can be shown.
+
+Tested with `tests/radio/test_station.c`, in software:
+
+| what it is given | frames |
+|---|---|
+| the seven frames of SUBAUDIO-INPUT.md, at -45 and -20 dBFS, at 8, 16, 32 and 48 kHz | all, no bit wrong |
+| ten frames under a voice, beside a CTCSS tone 12 dB over them, with noise 10 dB under them in their own band | 9 at least, none wrong |
+| a minute of a voice with a tone, of an unfiltered voice, of noise, of silence, of a square wave, of the hotspot's own frames | none |
+| a frame at -30 dBFS under a voice, in what goes to the links | none; 43 dB less in 262 to 298 Hz, the voice from 400 Hz up the same |
+
 ## What was not chosen
 
 - **Below 67 Hz.** Free of tones and of voice, but it relies on a transmitter and a
@@ -370,6 +450,9 @@ This was worked out, not listened to. If it is heard too much, `level_db` goes d
     [subaudio]
     enable   = true     # on by default, set to false to send no frame
     level_db = -30      # RMS of the data, dBFS: -45 .. -20
+    input    = false    # set to true to read the frame of a station that talks to the hotspot
+
+`enable` is what the hotspot sends, `input` what it reads. Neither needs the other.
 
 The hotspot's own radio sends it. The callsign is `[node] callsign`; without one nothing
 is sent. The output test's tones go out without it.
@@ -400,5 +483,9 @@ AllStar 6. With no link selected the mode is 0.
   tried. Handheld tone squelch still needs checking.
 - **DCS.** Not looked at. This product sends none.
 - **How it sounds.** See above.
+- **A station's frame off the air.** None was received. What the module's own high-pass
+  leaves of it was not measured: it is bypassed while software CTCSS is in use, and else as
+  `filter_highpass` says. What the receiver takes of the processor of a Raspberry Pi was
+  not measured either.
 - **The licence to send it.** Whether data under voice is allowed on a given frequency is
   the operator's to check.

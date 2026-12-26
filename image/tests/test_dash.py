@@ -1353,6 +1353,31 @@ class ReadModel(unittest.TestCase):
         st = dash.project_state({"talker": {"active": True, "network": "brandmeister", "dmr_id": "7", "alias": 7}})
         self.assertEqual(sorted(st["talker"]), ["active", "callsign", "name", "network", "slot"])
 
+    def test_the_station_that_is_heard(self):
+        """What it says of itself under its voice, as the hotspot program says it (docs/API.md); of the right kind, in range,
+        and with a place only when it is one."""
+        said = {"decode": True, "call": "ON4XXX", "radio": "PortaRF", "type": 1, "firmware": "1.2.3", "power_w": 5, "frames": 2, "level_db": -30.1,
+                "total_frames": 17, "position": {"lat": 51.21944, "lon": 2.89721, "ambiguity": 0, "heard": 1773490014}}
+        self.assertEqual(dash.project_state({"station": said})["station"], said)
+        more = dict(said, extra="x", position=dict(said["position"], extra="x"))
+        self.assertEqual(dash.project_state({"station": more})["station"], said)
+        nobody = {"decode": False, "call": "", "radio": "", "type": 0, "firmware": "", "power_w": 0, "frames": 0, "level_db": 0, "total_frames": 0}
+        self.assertEqual(dash.project_state({"station": {}})["station"], nobody)
+        for older in ({}, {"station": None}, {"station": [said]}, {"station": "ON4XXX"}):
+            self.assertNotIn("station", dash.project_state(older), older)
+        for bad in ({"decode": 1}, {"call": 5}, {"call": None}, {"radio": ["x"]}, {"type": 256}, {"type": True}, {"type": 1.5}, {"firmware": 1.2}, {"power_w": "5"},
+                    {"power_w": -1}, {"power_w": 1e9}, {"power_w": float("nan")}, {"power_w": True}, {"frames": -1}, {"level_db": 3}, {"level_db": float("-inf")},
+                    {"total_frames": 2 ** 40}):
+            self.assertEqual(dash.project_state({"station": bad})["station"], nobody, bad)
+        got = dash.project_state({"station": {"call": "<b>\u202e\x00" + "x" * 40, "radio": "y" * 99, "firmware": "1" * 99}})["station"]
+        self.assertEqual((got["call"], got["radio"], got["firmware"]), ("<b>xxxxxx", "y" * 32, "1" * 8))
+        for at in (None, [51, 3], {}, {"lat": 51.2}, {"lon": 2.9}, {"lat": 90.1, "lon": 0}, {"lat": 0, "lon": -180.1}, {"lat": "51", "lon": 3},
+                   {"lat": True, "lon": 3}, {"lat": float("nan"), "lon": 3}, {"lat": 51, "lon": float("inf")}):
+            self.assertNotIn("position", dash.project_state({"station": dict(said, position=at)})["station"], at)
+        for amb, want in ((4, 4), (5, 0), (-1, 0), ("2", 0), (2.0, 0)):
+            self.assertEqual(dash.project_state({"station": dict(said, position={"lat": -90, "lon": 180, "ambiguity": amb})})["station"]["position"],
+                             {"lat": -90, "lon": 180, "ambiguity": want, "heard": 0}, amb)
+
     def test_events(self):
         self.assertIsNone(dash.project_event({"type": "config", "section": "control", "key": "password", "value": "x"}))
         for kind in ("log", "announce", "state", "hello", "ping", "pong", "auth", "", None, 5):
@@ -1554,15 +1579,19 @@ class Settings(unittest.TestCase):
             for word in ("http://", "https://", "@import", "fonts.g", "url("):
                 self.assertNotIn(word, text.split("*/", 1)[1] if name == "style.css" else text, "%s fetches from elsewhere (%s)" % (name, word))
         self.assertEqual([line for line in page.splitlines() if "<script" in line], ['<script src="app.js"></script>'])
-        self.assertEqual(sorted(set(re.split("['\"]", u)[0] for u in js.split("https://")[1:])),
+        self.assertEqual(sorted(set(re.split("['\"`]", u)[0] for u in js.split("https://")[1:])),
                          ["nominatim.openstreetmap.org/search", "nominatim.openstreetmap.org/search?format=json&limit=1&addressdetails=1&q=",
-                          "operations.osmfoundation.org/policies/nominatim/", "www.openstreetmap.org/copyright"])
+                          "operations.osmfoundation.org/policies/nominatim/",
+                          "www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=${zoom}/${lat}/${lon}", "www.openstreetmap.org/copyright"])
         # the endpoint is named to whoever is asked to switch it on, and never fetched by the page; its usage policy is a link
         self.assertEqual(js.count("GEO_OSM_SEARCH"), 3)
         self.assertEqual(re.findall(r"\$\{GEO_OSM_SEARCH\}", js), ["${GEO_OSM_SEARCH}"] * 2)
         self.assertEqual(js.count("GEO_POLICY"), 2)
         self.assertIn('<a href="${GEO_POLICY}" target="_blank" rel="noopener noreferrer">', js)
-        self.assertEqual(js.count('<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">'), js.count("www.openstreetmap.org"))
+        self.assertEqual(js.count('<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">'), js.count("www.openstreetmap.org/copyright"))
+        # where a station that is heard says it is: the address of one link that opens in a new tab, and nothing the page asks for
+        self.assertEqual(js.count("www.openstreetmap.org/?"), js.count("link.href = `https://www.openstreetmap.org/?mlat="))
+        self.assertIn('<a id="stationWhere" target="_blank" rel="noopener noreferrer" hidden></a>', page)
         for name in dash.FILES.values():
             self.assertTrue(os.path.isfile(os.path.join(SOURCE_WEB, name[0])))
 
