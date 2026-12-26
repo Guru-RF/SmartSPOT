@@ -24,6 +24,10 @@ are in [`API.md`](API.md), network ports per backend in
   builds the daemon without it; the digital modes then need a DVSI stick.
 - **The card image recipe** in [`image/`](../image/README.md), with the setup pages,
   the HDMI console and its local keys, and the boot logo.
+- **Backup and restore of a unit's settings** on the card's System page, newer than
+  version 1.1.0 and in none of its images: all of them as one file, and back from it
+  ([`image/README.md`](../image/README.md#backup-and-restore)). It has offline tests only
+  (`image/tests/test_backup.py`).
 - **A remote operator**, newer than version 1.1.0 and in none of its images: the page
   at `/app/` and its socket ([`API.md` §7.2](API.md#72-a-remote-operator-to-hear-and-to-talk)),
   to hear the channel and to talk from a phone or a computer after signing in. It has

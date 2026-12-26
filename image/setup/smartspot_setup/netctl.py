@@ -16,8 +16,10 @@ network reach those and nothing else, and drops whatever would be forwarded.
 If the filter cannot be set, the setup network does not start.
 
 A Wi-Fi passphrase is written to one place: the network's key file. It is
-never an argument of a command, never in a log line, never in the state file
-and never in an answer.
+never an argument of a command, never in a log line and never in the state
+file, and it is in one answer to the pages: the backup that their owner
+downloads (backup.py), which is no page and is kept nowhere on the unit but
+as the settings from before the last restore, for root alone.
 
 On its normal network (a cable, or a Wi-Fi network it has joined) the unit
 has the same pages on port 80, behind this unit's own setup code
@@ -55,6 +57,7 @@ DISCOVERY = "SMARTSPOT-ACCESS.txt"
 # is not NetworkManager's ("connected (externally)") and does not count: see observe().
 UPLINK_TYPES = ("ethernet", "veth", "gsm", "cdma", "bridge", "bond", "vlan", "team")
 MAX_NETWORKS = 16               # Wi-Fi networks this unit keeps
+KEYFILE = r"smartspot-wifi-[0-9a-f]{8}\.nmconnection"      # the key files of those
 SCAN_FRESH = 60                 # s: this long, what the radio last saw counts as in the air
 
 
@@ -70,6 +73,11 @@ def kf_string(value):
     if trail:
         out = out[:len(out) - trail] + "\\s" * trail
     return out
+
+
+def kf_plain(value):
+    """What kf_string() made of a string, as it was."""
+    return re.sub(r"\\(.)", lambda m: {"s": " ", "n": "\n", "r": "\r", "t": "\t"}.get(m.group(1), m.group(1)), value)
 
 
 def kf_bytes(raw):
@@ -88,6 +96,17 @@ def station_keyfile(uuid, ssid_raw, psk, hidden=False, sae=False):
         lines += ["[wifi-security]", "key-mgmt=" + ("sae" if sae else "wpa-psk"), "psk=" + kf_string(psk), ""]
     lines += ["[ipv4]", "method=auto", "", "[ipv6]", "method=auto", ""]
     return "\n".join(lines)
+
+
+def station_of(text):
+    """(ssid_raw, psk, hidden, sae) of a key file that is as station_keyfile() wrote it; None for any other one: somebody has
+    changed it since (nmcli, NetworkManager's own programs, an editor), and then it is theirs."""
+    kv = dict(line.split("=", 1) for line in text.split("\n") if "=" in line)
+    try:
+        got = (bytes(int(b) for b in kv["ssid"].split(";")[:-1]), kf_plain(kv.get("psk", "")), "hidden" in kv, kv.get("key-mgmt") == "sae")
+        return got if station_keyfile(kv["uuid"], *got) == text else None
+    except (KeyError, ValueError):
+        return None
 
 
 def ap_keyfile(ident, cfg):
@@ -831,19 +850,64 @@ class Net:
         if not same and len(mine) >= MAX_NETWORKS:
             raise Refused("%d Wi-Fi networks at most: forget one first" % MAX_NETWORKS)
         uuid = same[0] if same else new_uuid()
+        self._wifi_write(uuid, raw, psk, hidden, sae, keep, False, same[1:])
+        self._load_saved()
+        return uuid, ssid_text
+
+    def _wifi_write(self, uuid, raw, psk, hidden, sae, keep, verified, instead_of=()):
+        """One network of these pages: its key file, what the state says of it, and NetworkManager is told."""
         os.makedirs(self.env.nm_conn_dir, mode=0o700, exist_ok=True)
         path = self.env.nm_conn_dir + "/smartspot-wifi-%s.nmconnection" % uuid[:8]
         write_file(path, station_keyfile(uuid, raw, psk, hidden, sae), 0o600)
-        for other in same[1:]:
+        for other in instead_of:
             self.wifi_forget(other, quiet=True)
         profiles = self.profiles()
-        profiles[uuid] = {"ssid": ssid_text, "ours": True, "keep": bool(keep), "hidden": bool(hidden),
-                          "verified": False, "file": os.path.basename(path)}
+        profiles[uuid] = {"ssid": raw.decode("utf-8"), "ours": True, "keep": bool(keep), "hidden": bool(hidden),
+                          "verified": bool(verified), "file": os.path.basename(path)}
         self._save_profiles(profiles)
         if self.env.run(["nmcli", "connection", "load", path], 20)[0] != 0:
             self.env.run(["nmcli", "connection", "reload"], 20)
+
+    def kept(self):
+        """[(uuid, network)] for a backup (backup.py): the networks that were given on these pages or in smartspot-setup.txt, by
+        name, each with its passphrase. Not one that was set up another way, nor one whose key file somebody has changed since:
+        those are not this program's, and it could not write them as they are."""
+        out = []
+        for uuid, p in self.profiles().items():
+            if not p.get("ours") or not re.fullmatch(KEYFILE, p.get("file") or ""):
+                continue
+            got = station_of(read_text(self.env.nm_conn_dir + "/" + p["file"], 4096))
+            if got and got[0] == p.get("ssid", "").encode("utf-8"):
+                out.append((uuid, {"ssid": p["ssid"], "passphrase": got[1], "security": "open" if not got[1] else "sae" if got[3] else "wpa",
+                                   "hidden": got[2], "keep": bool(p.get("keep")), "joined": bool(p.get("verified"))}))
+        return sorted(out, key=lambda x: x[1]["ssid"])
+
+    def wifi_news(self, want, used):
+        """What it takes to have the networks of a backup, as kept() gives them, and no other ones of that kind: ([(uuid or "",
+        network) to write], [(uuid, network) to forget], [networks that stay as they are although the backup has them otherwise or
+        not at all]). Those last ones are in use (used: their uuids), and without the one it is on the unit could not be reached; or
+        somebody changed them by hand here (kept())."""
+        have, put, stay = {n["ssid"]: (uuid, n) for uuid, n in self.kept()}, [], []
+        by_hand = {p.get("ssid") for p in self.profiles().values() if p.get("ours")} - set(have)
+        for n in want:
+            uuid, old = have.pop(n["ssid"], ("", {}))
+            same = all(n[k] == old.get(k) for k in ("passphrase", "security", "hidden"))
+            if uuid and uuid in used or n["ssid"] in by_hand:
+                stay += [] if same else [n]
+                continue
+            n = dict(n, joined=n["joined"] or same and old["joined"])       # that it was joined here once stays so
+            if n != old:
+                put.append((uuid, n))
+        stay += [n for uuid, n in have.values() if uuid in used]
+        return put, [(uuid, n) for uuid, n in have.values() if uuid not in used], stay
+
+    def wifi_change(self, put, drop):
+        """The two lists of wifi_news(), done: first what comes, so that there is no moment without a network the unit knows."""
+        for uuid, n in put:
+            self._wifi_write(uuid or new_uuid(), validate.ssid(n["ssid"]), n["passphrase"], n["hidden"], n["security"] == "sae", n["keep"], n["joined"])
+        for uuid, _ in drop:
+            self.wifi_forget(uuid)
         self._load_saved()
-        return uuid, ssid_text
 
     def wifi_forget(self, uuid, quiet=False):
         if not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", uuid or ""):
@@ -862,7 +926,7 @@ class Net:
             if isinstance(err, dict) and err.get("ssid") in [x.get("ssid") for x in known + ([p] if p else [])]:
                 self.state.set("last_error", None)
         self.env.run(["nmcli", "connection", "delete", "uuid", uuid], 20)
-        if p and p.get("file") and re.fullmatch(r"smartspot-wifi-[0-9a-f]{8}\.nmconnection", p["file"]):
+        if p and p.get("file") and re.fullmatch(KEYFILE, p["file"]):
             try:
                 os.remove(self.env.nm_conn_dir + "/" + p["file"])
             except OSError:
@@ -870,15 +934,18 @@ class Net:
         self._save_profiles(profiles)
         self._load_saved()
 
-    def set_country(self, text):
-        """The country the radio is in: which channels it may use, and how loud."""
+    def country_code(self, text):
+        """The two letters of a country, "" for none; Refused when there is no such one."""
         cc = validate.country(text)
-        if not cc:
-            return ""
-        tab = read_text(self.env.p("/usr/share/zoneinfo/iso3166.tab"), 65536)
+        tab = read_text(self.env.p("/usr/share/zoneinfo/iso3166.tab"), 65536) if cc else ""
         if tab and not re.search(r"(?m)^%s\t" % cc, tab):
             raise Refused("%s is not a country code" % cc)
-        if cc == self.state.get("country"):
+        return cc
+
+    def set_country(self, text):
+        """The country the radio is in: which channels it may use, and how loud."""
+        cc = self.country_code(text)
+        if cc in ("", self.state.get("country")):
             return cc
         # The way Raspberry Pi OS does it: kernel command line, the radio now, and unblocked.
         rc, _, err = self.env.run(["raspi-config", "nonint", "do_wifi_country", cc], 60)

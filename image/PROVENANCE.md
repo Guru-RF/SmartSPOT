@@ -234,6 +234,13 @@ project is in it.
   Debian's and not in this tree. What `apt-get` 3.0.4 says and does was looked at with
   packages made up for it, in a container without a network.
 
+### Backup and restore of the settings (December 2026)
+
+Written for SmartSPOT, December 2026, from nothing else; no file of another
+project is in it: `image/setup/smartspot_setup/backup.py` and `backuppage.py`,
+what they need in `daemon.py`, `portal.py`, `netctl.py` and `store.py`, and
+`image/tests/test_backup.py`.
+
 ### The screen at the unit and the boot logo (December 2026)
 
 Written for SmartSPOT, on its source as it was in December 2026; nothing

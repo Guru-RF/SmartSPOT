@@ -26,8 +26,13 @@ def write_file(path, text, mode, uid=None, gid=None):
         os.fchmod(fd, mode)             # a file left over from before keeps no wider mode
         if uid is not None or gid is not None:
             os.fchown(fd, -1 if uid is None else uid, -1 if gid is None else gid)
-        os.write(fd, data)
+        left = memoryview(data)
+        while left:                     # a card that is nearly full takes a part of it, and says so at the next try only
+            left = left[os.write(fd, left):]
         os.fsync(fd)
+    except OSError:
+        os.remove(tmp)
+        raise
     finally:
         os.close(fd)
     os.replace(tmp, path)
@@ -74,6 +79,7 @@ class State:
     claim       this unit's setup code: what the pages on the normal network ask for
     https_front the unit's name on its tailnet that the pages answer for behind Tailscale
                 Serve, when private HTTPS was switched on on the System page (tailhttps.py)
+    restore     the last restore of the settings, and whether it came to its end (backup.py)
     """
 
     def __init__(self, env):

@@ -104,6 +104,14 @@ System -> Hostname, for who is signed in: the unit's name on its own network,
 which the controller changes (unitname.py), and Tailscale's name of it apart. The
 pages answer to the new name from their next look at lan.conf, and no longer to
 the old one; nobody is signed out.
+
+System -> Backup and restore, for who is signed in (backuppage.py): all the
+settings of the unit as a file to download, and back from one. The controller
+makes the file, looks through the one that somebody picked, and restores it
+(backup.py); here it is passed on, and nothing of it is written or shown. The one
+that was picked waits in memory, with that session, until its question is
+answered. It is the only form that brings a file, and the only one that may be
+larger than MAX_BODY.
 """
 import base64
 import hashlib
@@ -121,7 +129,7 @@ import threading
 import time
 import urllib.parse
 
-from . import apppage, dash, lookup, radio, update
+from . import apppage, backuppage, dash, lookup, radio, update
 from .daemon import ask
 from .env import Env
 from . import powerpage, tailpage
@@ -139,6 +147,8 @@ READY_AGE = 2.0                 # s one look at whether the dashboard is ready c
 MAX_TUNNELS = (8, 4)            # dashboard WebSockets passed on at once: in all, and of one session
 TITLE = "SmartSPOT setup"
 SETUP, DASH, APP = "/setup/", "/dashboard/", "/app/"
+SIGNED_OUT = "<section><p>You are not signed in (any more). <a href='/setup/'>Sign in</a>.</p></section>"
+OLD_PAGE = "<section><p>That page was an old one. <a href='%s'>Open it again</a>.</p></section>"
 TOO_MANY = "Too many tries from this address: wait a minute."
 PARROT_HERE = ("The internal parrot is armed from the local network only, not through the HTTPS frontend: "
                "it keys this unit's transmitter when somebody talks into it")
@@ -178,6 +188,8 @@ section{background:var(--card);border:1px solid var(--line);border-radius:10px;p
 p{margin:0 0 .6rem}
 label{display:block;margin:.7rem 0 .2rem;font-size:.75rem;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
 input[type=text],input[type=password],select,textarea{width:100%;font:inherit;padding:.5rem .6rem;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg)}
+input[type=file]{width:100%;font:inherit;font-size:.9rem}
+input::file-selector-button{font:inherit;padding:.3rem .6rem;margin-right:.6rem;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--fg);cursor:pointer}
 textarea{min-height:5.5rem;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem}
 button{font:inherit;font-weight:600;padding:.5rem .9rem;margin-top:.8rem;border:1px solid var(--acc);border-radius:7px;background:var(--acc);color:#14171c;cursor:pointer}
 button.quiet{background:transparent;color:var(--fg);border-color:var(--line);font-weight:400;padding:.3rem .6rem;margin:0}
@@ -357,7 +369,7 @@ def network(net):
     return "".join(out)
 
 
-def render(st, token, flash=None, lan=False, why=None, net=None, ts=None, here=False, first=False):
+def render(st, token, flash=None, lan=False, why=None, net=None, ts=None, here=False, first=False, backup=None):
     """The one page, from the controller's status. why: on the normal network, "" when the dashboard
     is ready, else the word in dash.NOT_READY that says why it is not. net: what netinfo.py says of the interfaces
     (None: not shown). ts: what the controller says of Tailscale, for the section of who is signed in (tailpage.py);
@@ -496,6 +508,8 @@ def render(st, token, flash=None, lan=False, why=None, net=None, ts=None, here=F
                    "Sign out</button></form></section>" % (hid, hid))
         if ts is not None:
             out.append(tailpage.section(ts["ts"], ts["front"], token, here))
+        if backup is not None:
+            out.append(backuppage.section(backup, token))
         out.append(powerpage.section(st.get("power"), token))        # last, and in no other form
     return page(TITLE, "".join(out), nav=SETUP if lan else "", wide=lan)
 
@@ -519,8 +533,9 @@ def hostname_section(st, ts, hid):
             % ("".join("<dt>%s</dt><dd>%s</dd>" % r for r in rows), hid, esc(name)))
 
 
-def renamed(ans, front):
-    """The page after a new name: where the pages are now."""
+def renamed(ans, front, code=""):
+    """The page after a new name: where the pages are now. code: the name came with a restore (backuppage.done()), which says itself what else
+    changed; and which setup code it is that opens the pages there."""
     name = ans["name"]
     links = ["<a href='http://%s.local/setup/'>http://%s.local/</a>" % (name, name)]
     for a in ans.get("addresses") or []:
@@ -543,8 +558,8 @@ def renamed(ans, front):
     body = ["<section><h2>The unit is called %s now</h2>" % esc(name),
             "<p>On your network: %s%s.</p>" % (links[0], ", or by its address: " + ", ".join(links[1:]) if links[1:] else ""),
             "<p class=note>%s</p>" % mdns,
-            "<p class=note>No restart: the hotspot, the callsign, the setup code and the networks are as they were. The old "
-            "name is no longer this unit's.</p>"]
+            "<p class=note>%sThe old name is no longer this unit's.</p>" % (
+                "" if code else "No restart: the hotspot, the callsign, the setup code and the networks are as they were. ")]
     if ans.get("tailnet_dns"):
         body.append("<p class=note>On the tailnet it stays <code>%s</code>%s.</p>" % (esc(ans["tailnet_dns"]), (
             ": Tailscale was given <code>%s</code>, the name it had, as its own, so that it does not follow the new one" % esc(ans["tailnet"])
@@ -555,8 +570,8 @@ def renamed(ans, front):
     if front:
         body.append("<p>This address stays as it is: <a href='/setup/'>back to the System page</a>.</p>")
     else:
-        body.append("<p>The browser does not take the sign-in along to another name: sign in once more there, with the same "
-                    "setup code.</p>")
+        body.append("<p>The browser does not take the sign-in along to another name: sign in once more there, with %s.</p>" % (
+            code or "the same setup code"))
     body.append("</section>")
     return "".join(body)
 
@@ -710,6 +725,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._off_page()
         if path == tailpage.PAGE:
             return self._tailscale_page(sess)
+        if path == backuppage.PAGE:
+            return self._question(sess, "restore", backuppage)
         if path != SETUP:
             return self._send(404, b"")
         if sess is None and self._first():          # a card as the image made it: Shut down… without the setup code (never through a frontend)
@@ -721,7 +738,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(503, page(TITLE, "<section><p>The unit is busy. Try again in a moment.</p></section>", nav=SETUP))
         flash = sess.pop("said", None) or sh.take_flash(who)
         self._send(200, render(ans["status"], sess["csrf"], flash, lan=True, why=sh.look()[1], net=self._netinfo(), ts=self._tscard(),
-                               here=bool(srv.front)), csp=policy(ans["status"]))
+                               backup=self._backup_card(), here=bool(srv.front)), csp=policy(ans["status"]))
 
     def _tscard(self):
         """What the controller says of Tailscale (tailscale.card()), for the section of who is signed in."""
@@ -729,6 +746,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if ans and ans.get("ok") and isinstance(ans.get("ts"), dict):
             return {"ts": ans["ts"], "front": ans.get("front") if isinstance(ans.get("front"), dict) else {}}
         return {"ts": {"state": "no-answer"}, "front": {}}
+
+    def _backup_card(self):
+        """What there is to say under Backup and restore (backup.py, card()); None when the controller does not have it for these pages."""
+        ans = ask(self.server.env, {"op": "backup-get"}, 15)
+        return ans["card"] if ans and ans.get("ok") and isinstance(ans.get("card"), dict) else None
 
     def _tailscale_page(self, sess):
         """GET /setup/tailscale: how a join goes, looked at again every few seconds while it does; or the question about
@@ -878,6 +900,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or "0")
         except ValueError:
             n = -1
+        if srv.kind == "lan" and self.path == backuppage.UPLOAD and n >= 0:
+            return self._upload(n)
         if n < 0 or n > MAX_BODY:
             return self._send(413, b"")
         try:
@@ -901,15 +925,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             want = srv.shared.token
         elif lan:
             if sess is None:
-                return self._send(403, page(TITLE, "<section><p>You are not signed in (any more). "
-                                            "<a href='/setup/'>Sign in</a>.</p></section>", nav=SETUP))
+                return self._send(403, page(TITLE, SIGNED_OUT, nav=SETUP))
             want = sess["csrf"]
         else:
             want = srv.token
         if not secrets.compare_digest(get("token").encode(), want.encode()):
-            return self._send(403, page("SmartSPOT setup", "<section><p>That page was an old one. "
-                                        "<a href='%s'>Open it again</a>.</p></section>" % (SETUP if lan else "/"),
-                                        nav=SETUP if lan else ""))
+            return self._send(403, page("SmartSPOT setup", OLD_PAGE % (SETUP if lan else "/"), nav=SETUP if lan else ""))
         if lan and path == "/login":
             return self._login(get("code"), DASH if get("next") == "dashboard" else SETUP)
         if lan and path == "/logout":           # then the entry again: the Monitor when it can be shown, to look only
@@ -935,6 +956,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._power(sess, f)
         if lan and path in tailpage.FORMS:
             return self._tailscale(sess, f)
+        if lan and path in backuppage.FORMS:
+            return self._restore(sess, f)
         if lan and path == "/hostname":
             return self._rename(get("name"))
         if not lan:
@@ -1005,21 +1028,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, page(TITLE, renamed(ans, srv.front), nav=SETUP))
         return self._redirect(303)
 
-    def _question(self, sess):
-        """GET /setup/power: the question about the one that was chosen. To look at it does nothing but show it."""
+    def _question(self, sess, about="power", of=powerpage):
+        """GET /setup/power, or /setup/restore: the question about what was chosen. To look at it does nothing but show it."""
         sh = self.server.shared
-        q, now = sess.get("power") if sess else None, sh.clock()
+        q, now = sess.get(about) if sess else None, sh.clock()
         if q is None or q.over():
             return self._redirect(303)
         left = q.left(now)
         if not left:
             with q.lock:                                # a yes that came in time may still be under way: nobody stops it by looking
                 if not q.over():
-                    sess["power"] = None
-                    sess["said"] = ("ok", powerpage.RAN_OUT)
+                    sess[about] = None
+                    sess["said"] = ("ok", of.RAN_OUT)
             return self._redirect(303)
         q.shown = now
-        return self._send(200, page(TITLE, powerpage.question(q, sess["csrf"]), nav=SETUP, refresh=int(left) + 1))
+        return self._send(200, page(TITLE, of.question(q, sess["csrf"]), nav=SETUP, refresh=int(left) + 1))
 
     def _power(self, sess, f):
         """Reboot, Halt, Shut down (powerpage.py): one is chosen, and then there is a yes or a no. do_POST saw to the
@@ -1053,6 +1076,83 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if q.fast:
                 return self._redirect(303, where=powerpage.QUESTION)
             return self._yes(sess, q)
+
+    # ---- Backup and restore (backuppage.py) ------------------------------------------------------------
+
+    def _upload(self, n):
+        """POST /restore: a file with settings. The one form that is not read as all others are; who sends it is looked at before what it
+        is. do_POST saw to where it comes from."""
+        sess = self._session()
+        if sess is None or n > backuppage.MAX_UPLOAD:
+            left = min(n, backuppage.THROWN_AWAY)           # a browser reads the answer once it has sent all of it
+            while left > 0:
+                got = len(self.rfile.read(min(left, 65536)))
+                left = left - got if got else 0
+            return self._send(403, page(TITLE, SIGNED_OUT, nav=SETUP)) if sess is None else self._not_done(sess, backuppage.TOO_LARGE)
+        got = backuppage.parts(self.headers.get("Content-Type") or "", self.rfile.read(n))
+        if got is None:
+            return self._send(400, page(TITLE, backuppage.NO_FORM, nav=SETUP))
+        token, name, data = got
+        if not secrets.compare_digest(token.encode(), sess["csrf"].encode()):
+            return self._send(403, page("SmartSPOT setup", OLD_PAGE % SETUP, nav=SETUP))
+        if not data:
+            return self._not_done(sess, backuppage.NO_FILE)
+        return self._ask_restore(sess, {"file": base64.b64encode(data).decode("ascii")}, name)
+
+    def _ask_restore(self, sess, req, name):
+        """The controller says what those settings would change here, or why they are none; then there is the question."""
+        srv = self.server
+        ans = ask(srv.env, dict(req, op="backup-look"), 60)
+        if ans is None or not ans.get("ok"):
+            return self._not_done(sess, clean(ans.get("error", "That did not work."), 400) if ans else backuppage.NO_ANSWER)
+        if not ans["news"]:
+            return self._not_done(sess, backuppage.SAME, "ok")
+        sess["restore"] = backuppage.Question(req, ans, name, srv.shared.clock())
+        return self._redirect(303, where=backuppage.PAGE)
+
+    def _restore(self, sess, f):
+        """The other forms: the download, the settings from before, and the yes or the no. do_POST saw to the session and the token."""
+        srv, sh, d = self.server, self.server.shared, backuppage.form(self.path, f)
+        if d is None:
+            return self._send(400, page(TITLE, backuppage.NO_FORM, nav=SETUP))
+        if self.path == "/backup":
+            ans = ask(srv.env, {"op": "backup-file"}, 60)
+            if ans is None or not ans.get("ok"):
+                return self._not_done(sess, clean(ans.get("error", "That did not work."), 400) if ans else backuppage.NO_ANSWER)
+            return self._send(200, base64.b64decode(ans["file"]), "application/octet-stream",
+                              extra=(("Content-Disposition", 'attachment; filename="%s"' % re.sub(r"[^a-z0-9.-]", "", ans["name"])),))
+        if self.path == "/restore-before":
+            return self._ask_restore(sess, {"before": True}, None)
+        q = sess.get("restore")
+        if q is None or not secrets.compare_digest(q.id, d["ticket"]):      # (one that was asked since stays open)
+            return self._not_done(sess, backuppage.CLOSED)
+        with q.lock:
+            if q.told:                                  # the same again, or a no that came behind the yes: what became of it
+                return self._send(200, q.told)
+            if q.no:
+                return self._not_done(sess, q.no)
+            if self.path == "/restore-cancel":
+                sess["restore"] = None
+                return self._not_done(sess, backuppage.CALLED_OFF, "ok")
+            now, req = sh.clock(), q.req
+            if req is None or not q.left(now):
+                sess["restore"] = None
+                return self._not_done(sess, backuppage.CLOSED)
+            q.fast = q.soon(now)
+            if q.fast:
+                return self._redirect(303, where=backuppage.PAGE)
+            ans = ask(srv.env, dict(req, op="backup-restore", made=q.ans["made"]), backuppage.PATIENCE)
+            q.req = None
+            if ans is None or not ans.get("ok"):
+                q.no = clean(ans.get("error", "That did not work."), 400) if ans else backuppage.NO_WORD
+                return self._not_done(sess, q.no)
+            news, name = ans["news"], ans.get("name")
+            if news.get("setup_code"):
+                sh.drop_all(keep=sess)
+            q.told = page(TITLE, backuppage.done(news, bool(name)) + (renamed(
+                dict(name, addresses=ans.get("addresses")), srv.front,
+                "the setup code of the restored settings" if news.get("setup_code") else "the same setup code") if name else ""), nav=SETUP)
+            return self._send(200, q.told)
 
     # ---- Shut down… before signing in (powerpage.py) ---------------------------------------------------
 
@@ -1591,6 +1691,10 @@ class Shared:
         for sid in [k for k, v in self.sessions.items()
                     if now - v["seen"] > SESSION_IDLE or now - v["since"] > SESSION_MAX]:
             del self.sessions[sid]
+        for sess in self.sessions.values():
+            q = sess.get("restore")
+            if q is not None and not q.left(now):       # a file with settings is kept no longer than its question is open
+                q.req = None
 
     def session(self, sid, who):
         now = self.clock()

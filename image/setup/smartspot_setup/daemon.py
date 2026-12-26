@@ -6,7 +6,8 @@ The setup pages run as a user without rights of their own and ask for things
 here, through a socket only they and root can open
 (/run/smartspot-setup/control.sock): one line of JSON, one line back. What
 they ask is checked here once more, by the same rules as everywhere else. No
-answer to them ever holds a passphrase. (Root, through smartspot-helper, may
+answer to them ever holds a passphrase, but for the one that is a file for the
+owner to keep: the backup (below). (Root, through smartspot-helper, may
 ask for a new passphrase of the setup network to be made, and gets that one
 back: somebody has to be told. The same goes for the setup code.)
 
@@ -18,7 +19,7 @@ For the dashboard's Links tab the same pages ask for the links of the hotspot
 program ("links-get") and for a change of them ("links-set"): links.py, which
 reads and writes the hotspot program's
 configuration here because the pages cannot (and are not to) open it. No
-secret of that file is in an answer. The hotspot program takes over what was
+secret of that file is in either answer. The hotspot program takes over what was
 saved by itself, when nobody is talking; apply.py tells it, and looks after it
 until it runs on it. No request stops, starts or restarts it for a link. The
 aliases the links had are retired, and so is a linger_sec of a link's own: at
@@ -63,6 +64,16 @@ there when a step does not take. The screen, the file on the card and lan.conf
 follow at once (netctl.follow_name); a name changed another way is followed at
 the next look (netctl.name_sync).
 
+For Backup and restore on the System page they ask what became of the last
+restore ("backup-get"), for the file with all the settings of the unit
+("backup-file"), what a file would change here ("backup-look", which changes
+nothing) and for its settings to be put in place ("backup-restore"); the last two
+also for the settings that this unit kept from before the last restore:
+backup.py. That file has every password of the unit in it, so only the pages on the
+unit's own network, or behind its HTTPS frontend, get it (their part of it is to
+ask nobody but who is signed in: portal.py), and it is in no log line, in no other
+answer, and on the unit for root alone.
+
 For "This unit" on the System page, and on the page of the setup network, they
 ask what the unit's interfaces are on ("netinfo"): netinfo.py, which changes
 nothing and scans for nothing. Its answer is kept for NETINFO_FRESH seconds, and
@@ -99,6 +110,7 @@ import time
 
 from . import VERSION, buttons, config, dash, factory, links, netinfo, nodeconf, radio, retire, sshkeys, tailhttps, tailscale, unitname, update
 from .apply import Apply
+from .backup import MAX_FILE, Backup
 from .env import from_process
 from .fsm import Fsm
 from .netctl import Net
@@ -109,9 +121,12 @@ from .validate import Refused, clean, yesno
 PORTAL_USER = "smartspot-setup"
 CHECKS = (30, 2.0)              # setup codes compared: this many at once, then one more every so many seconds
 MAX_REQUEST = 32 * 1024
+MAX_BACKUP = MAX_FILE // 3 * 4 + 1024        # the same for a request that brings a settings backup, in base64
+WITH_FILE = ("backup-look", "backup-restore")
 NETINFO_FRESH = 2.0             # s one look at the interfaces counts for (netinfo.py)
 # Requests that change nothing: the only ones after which a grant for Shut down that was given without the setup code still counts.
-QUIET = ("status", "ping", "netinfo", "links-get", "buttons-get", "radio-get", "tailscale-get", "update-get", "first-off-get", "first-off", "power")
+QUIET = ("status", "ping", "netinfo", "links-get", "buttons-get", "radio-get", "tailscale-get", "update-get", "backup-get", "backup-look", "first-off-get",
+         "first-off", "power")
 # What the page of the setup network does without the setup code and that gives nobody the code: done, it leaves a card as the image
 # made it as such (factory.py). Any other request that is done closes that for good (an SSH key too: its holder may use sudo).
 STAYS_NEW = ("wifi", "wifi-forget", "retry", "country", "setup-passphrase")
@@ -132,6 +147,7 @@ class Controller:
         self.net = Net(env, self.state, self.cfg, logger)
         self.links = Apply(env, self.state, clock, logger)
         self.power = Power(env, self.state, clock, logger)
+        self.backup = Backup(env, self.state, self.net, self.links, clock, logger, self._wifi_used)
         self.versions = update.Versions(env)
         self.fsm = None
         self.obs = None
@@ -245,6 +261,11 @@ class Controller:
             "first_off": self._first_open() and self._first_here(),
             "as_made": self._first_open(),              # nobody has set this unit up, whether its pages can be reached or not
         }
+
+    def _wifi_used(self):
+        """The Wi-Fi networks, by UUID, that the unit is on, is joining, or was asked to join."""
+        o, job, join = self.obs, self.net.job, self.fsm.join
+        return {u for u in (o.wifi_uuid if o else "", job[0] if job else "", join["uuid"] if join else "") if u}
 
     def _wifi_now(self):
         """What the Wi-Fi radio is doing, from the last look (nothing is asked or scanned for it): {"state", "ssid", "addresses"}.
@@ -580,6 +601,14 @@ class Controller:
             if ans["changed"]:
                 net.follow_name(self.clock())
             return dict({"ok": True, "addresses": [a.split("/")[0] for _, a in net.lan]}, **ans), False
+        if op.startswith("backup-"):
+            if not self._offers_power():            # the same pages have it as Reboot: never the ones of the setup network
+                raise Refused("Bad request")
+            ans = self.backup.asked(op, req)
+            if op == "backup-restore":
+                self.tscard = (None, None)
+                ans["addresses"] = [a.split("/")[0] for _, a in net.lan]
+            return dict({"ok": True}, **ans), op == "backup-restore"
         if op == "setup-ap":
             on = yesno(self._text(req, "on", 8), "The setup network")
             self.state.set("setup_ap", on)
@@ -668,19 +697,18 @@ class Server:
                 if uid not in self.allowed:
                     return False
                 data = b""
-                while b"\n" not in data and len(data) <= MAX_REQUEST:
-                    chunk = conn.recv(8192)
+                while b"\n" not in data and len(data) <= MAX_BACKUP:
+                    chunk = conn.recv(65536)
                     if not chunk:
                         break
                     data += chunk
-                if len(data) > MAX_REQUEST:
-                    answer = {"ok": False, "error": "Bad request"}
-                else:
-                    try:
-                        req = json.loads(data.decode("utf-8"))
-                    except (ValueError, UnicodeDecodeError):
-                        req = None
-                    answer, changed = self.c.request(req, uid in self.root)
+                try:
+                    req = json.loads(data.decode("utf-8")) if len(data) <= MAX_BACKUP else None
+                except (ValueError, RecursionError):
+                    req = None
+                if len(data) > MAX_REQUEST and not (isinstance(req, dict) and req.get("op") in WITH_FILE):
+                    req = None
+                answer, changed = self.c.request(req, uid in self.root)
                 conn.sendall(json.dumps(answer).encode() + b"\n")
                 go = self.c.power.asked is not None and self._go(conn)
             except OSError:
