@@ -796,7 +796,7 @@ static void build_config(control_t *c, const char *section, char *out, size_t ca
         }
         const char *bands = r->band == BAND_VHF ? "vhf" : r->band == BAND_UHF ? "uhf" : "auto";
         uint32_t lo, hi;
-        config_radio_bounds(r, &lo, &hi);           /* what the Radio page may set, and the dial of /app/ */
+        config_radio_bounds(r, &lo, &hi);           /* what the Radio page may set */
         snprintf(radiobuf, sizeof radiobuf,
                  "\"radio\":{\"freq_rx\":\"%.4f\",\"freq_tx\":\"%.4f\",\"band\":\"%s\","
                  "\"min_hz\":%u,\"max_hz\":%u,\"own_limits\":%s,"

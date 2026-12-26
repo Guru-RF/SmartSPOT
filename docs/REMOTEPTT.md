@@ -1,16 +1,20 @@
 # SmartSPOT — Remote PTT Client Protocol
 
 **Status: built, over the control WebSocket (December 2026). The UDP transport is
-not built.** A **remote app** (phone / desktop) is a full **peer of the local RF
-radio**: it **hears** everything on the channel and can **transmit (PTT)** into the
-selected network, exactly as if it keyed the local radio. The page at `/app/`
-(`web/app/`) does so, and any other program can. The messages, with an example of
-each, are in [`API.md` §7.2](API.md#72-a-remote-operator-to-hear-and-to-talk); this
-file is the model behind them. A client needs these two files and nothing else.
+not built.** A **remote app** (phone / desktop) stands in for a handheld. It **hears**
+the local radio and the network. While its key is down, its microphone goes to
+**both**: into the selected network, and out on the local radio. It does not hear
+itself. The page at `/app/` (`web/app/`) works this way, and any other program can. The
+messages, with an example of each, are in
+[`API.md` §7.2](API.md#72-a-remote-operator-to-hear-and-to-talk); this file is the model
+behind them. A client needs these two files and nothing else.
+
+It is no way to tune the hotspot. The page sends no frequency and no channel width: the
+hotspot stays on the channel that its Radio tab has.
 
 It is newer than version 1.1.0 and in none of its images. It was tested offline only
 (`tests/radio/test_remote.c`, `image/tests/test_apppage.py`, `tests/web/app_test.js`
-and the three beside it, and `tests/remote/run` for all of it together with a pretended
+and the two beside it, and `tests/remote/run` for all of it together with a pretended
 radio), and has not been tried on the air.
 
 | Section | What is built |

@@ -26,7 +26,7 @@ SmartSPOT can map up to ten links to keypad slots 0–9. SvxReflector and BrandM
 
 ## Talk from a phone or a computer
 
-Open `/app/` on the unit to use the hotspot without a radio. After you sign in you hear the channel, hold a button to talk, turn a dial to set the frequency, and choose the link and the talkgroup. One person talks at a time, and a station on the radio always comes first.
+Open `/app/` on the unit to use a phone or a computer in place of a handheld. After you sign in you hear the local radio and the network. While you hold the button, your voice goes to the network and out on the hotspot’s radio, and you do not hear yourself. You can choose the link and the talkgroup there; the hotspot stays on the channel it is set to. One person talks at a time, and a station on the radio always comes first.
 
 A browser gives a page its microphone, and lets you install it on a phone or a desktop, over HTTPS only. On a card, switch on [private HTTPS](image/README.md#over-your-own-tailnet-with-https-optional) first; over plain HTTP the page can listen but not talk. This page is newer than the 1.1.0 images and has not been tried on the air yet. Your own program can use the same socket. [Remote operator](docs/API.md#72-a-remote-operator-to-hear-and-to-talk)
 

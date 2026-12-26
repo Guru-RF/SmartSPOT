@@ -1196,7 +1196,7 @@ static bool is_file(const char *file, const char *type)
 static void the_page(void)
 {
 	static const char *const FILES[][2] = {
-		{ "app/style.css", "text/css; charset=utf-8" }, { "app/app.js", "text/javascript; charset=utf-8" }, { "app/dial.js", "text/javascript; charset=utf-8" },
+		{ "app/style.css", "text/css; charset=utf-8" }, { "app/app.js", "text/javascript; charset=utf-8" },
 		{ "app/ptt.js", "text/javascript; charset=utf-8" }, { "app/sound.js", "text/javascript; charset=utf-8" }, { "app/worklet.js", "text/javascript; charset=utf-8" },
 		{ "app/sw.js", "text/javascript; charset=utf-8" }, { "app/manifest.webmanifest", "application/manifest+json" }, { "app/icon.svg", "image/svg+xml" },
 		{ "app/icon-180.png", "image/png" }, { "app/icon-192.png", "image/png" }, { "app/icon-512.png", "image/png" }, { "app/icon-full-512.png", "image/png" },

@@ -440,9 +440,10 @@ anything of speech can be made out from such readings; the pitch of a tone and w
 
 ### 7.2 A remote operator: to hear and to talk
 
-A phone or a computer in the place of the radio (`src/remote.h`). Its operator hears the channel, and takes the key when the
-channel is free. What they say goes to the selected link and out on the hotspot's own transmitter, as a local over does.
-The page at `/app/` works this way, and any other program can: what it needs is in this file.
+A phone or a computer stands in for a handheld (`src/remote.h`). Its operator hears the local radio and the network, and takes
+the key when the channel is free. While they hold it, their microphone goes to both: to the selected link, and out on the
+hotspot's own transmitter, as a local over does. They do not hear themselves. The page at `/app/` works this way, and any
+other program can: what it needs is in this file.
 *Newer than 1.1.0. Tested offline only (`tests/radio/test_remote.c`, `tests/remote/run`), not on the air yet.*
 
 A session, one over and its end, as they go over the WebSocket (`→` from the client; `state`, `tx` and `over` events left out):
@@ -551,16 +552,18 @@ and its client gets no `ptt` event for that: send the key-up first, and wait for
 - **`heard`** says how far a client is: `{"cmd":"heard","session":7,"seq":120}`, without an answer; every tenth frame is enough.
   With `ahead` frames (100: two seconds) on their way nothing more is sent, and what was not sent then is never sent.
 
-**The link, the talkgroup and the channel** are those of the dashboard: `select`, `module` and `park` (§7) with the `links` of the
-snapshot. On the card image the channel is `op=channel` of §11, which sets the radio at once. On a standalone daemon it is
-`set_config` of `radio` (§9) with `freq_rx`, `freq_tx` and `bandwidth`, which takes a restart.
+**The link and the talkgroup** are those of the dashboard: `select`, `module` and `park` (§7) with the `links` of the snapshot.
+
+**The channel stays as it is.** A remote operator talks and listens on the channel that the hotspot is on. A session has no
+message for a frequency or a channel width, and the page at `/app/` sends neither. They are set on the Radio tab (§11), or on a
+standalone daemon in its configuration (`radio`, §9).
 
 **The page** is served at `/app/` by the standalone daemon (with `web_root` set) and by the card image. Its files are for anybody
 who reaches them; it does nothing before its sign-in. With its manifest and service worker a phone or a computer can install
 it. The worker keeps the page's own files and nothing that the hotspot answers. A browser gives a page the microphone, and
 lets it be installed, over HTTPS or on `localhost` only: on the card that is Private HTTPS ([Entry points](#entry-points)). Over
-plain HTTP the page listens (§7.1) and works the hotspot, and says why it cannot talk. To talk, the browser also has to code
-Opus itself (WebCodecs).
+plain HTTP the page listens (§7.1), can select the link and the talkgroup, and says why it cannot talk. To talk, the browser
+also has to code Opus itself (WebCodecs).
 
 ---
 

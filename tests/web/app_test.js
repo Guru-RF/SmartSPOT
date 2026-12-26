@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-/* app_test.js — /app/, the hotspot from a phone or a computer (web/app/), as a whole: that nobody hears, talks or changes
-   anything before the sign-in, each message it sends and when, what the dial and the talkgroup do, what becomes of it when the
-   connection goes, and what is kept for the home screen.
+/* app_test.js — /app/, a phone or a computer in the place of a handheld (web/app/), as a whole: that nobody hears, talks or
+   changes anything before the sign-in, each message it sends and when, what the talkgroup does, that it never sends a channel,
+   a frequency or a bandwidth, what becomes of it when the connection goes, and what is kept for the home screen.
 
      node tests/web/app_test.js
 
@@ -12,7 +12,7 @@
 'use strict';
 const path = require('path'), fs = require('fs');
 const { WEB, APP, TOC, T, ok, eq, main, settle, Clock, sounds, load, read } = require('./app_rig.js');
-const html = read(APP, 'index.html'), IDS = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+const html = read(APP, 'index.html'), IDS = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]), SCRIPTS = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
 const last = (a) => a[a.length - 1];
 const PART = Object.fromEntries(IDS.map((id) => [id, ['signin', 'work', 'foot'].filter((p) => html.indexOf(` id="${p}"`) <= html.indexOf(` id="${id}"`)).pop()]));      /* what it is a part of, and hidden with */
 const CODE = 'made-up-code-1', LOGIN = ['owner', 'made-up-pass-2'];
@@ -20,29 +20,27 @@ const CODE = 'made-up-code-1', LOGIN = ['owner', 'made-up-pass-2'];
 /* ---- a browser, as far as the page needs one ---- */
 class El {
   constructor(tag = '') {
-    Object.assign(this, { tag, hidden: false, disabled: false, value: '', dataset: {}, style: {}, kids: [], attrs: {}, on: {}, names: new Set(), own: '' });
+    Object.assign(this, { tag, hidden: false, disabled: false, value: '', dataset: {}, style: {}, kids: [], attrs: {}, names: new Set(), own: '' });
     this.classList = { toggle: (c, on) => { if (on) this.names.add(c); else this.names.delete(c); } };
   }
   get textContent() { return this.own + this.kids.map((k) => typeof k === 'string' ? k : k.textContent).join(''); } set textContent(t) { this.own = String(t); this.kids = []; }
   set className(v) { this.names = new Set(v.split(' ').filter(Boolean)); } get className() { return [...this.names].join(' '); }
   setAttribute(k, v) { this.attrs[k] = v; } append(...e) { this.kids.push(...e); } appendChild(e) { this.kids.push(e); } replaceChildren(...e) { this.own = ''; this.kids = e; }
-  addEventListener(t, f) { this.on[t] = f; } setPointerCapture(id) { this.held = id; } closest() { return null; }
-  getBoundingClientRect() { return { left: 100, top: 200, width: 200, height: 200 }; }
+  setPointerCapture(id) { this.held = id; } closest() { return null; }
 }
-const STATE = (over = {}) => ({
+const STATE = () => ({
   type: 'state', node: { callsign: 'ON0TST-HS' }, radio: { freq_hz: 434925000, freq_tx_hz: 434925000, bandwidth: 'narrow' }, talker: null,
   engine: { state: 'idle', selected: { slot: 1, network: 'svxlink', target: 9990 } },
   links: [{ slot: 1, link: 'reflector', network: 'svxlink', label: 'Synthetic', connected: true, default_tg: 9990, active_tg: 9990, monitor: [9990, 9991] },
           { slot: 2, link: 'dstar', network: 'dstar', label: '', connected: true, default_tg: 2, monitor: [], modules: [{ letter: 'A', code: 1 }, { letter: 'B', code: 2 }] },
           { slot: 3, link: 'echolink', network: 'echolink', label: '', connected: false, default_tg: 0, monitor: [] }],
-  ...over,
 });
 
 /* The page, on a unit that gives it out one of the two ways. */
-function browser({ from = 'card', signedIn = false, secure = true, opus = true, radio = {}, state = {} } = {}) {
+function browser({ from = 'card', signedIn = false, secure = true, opus = true } = {}) {
   const clock = new Clock(1000), sound = sounds(clock);
   const B = { clock, W: sound.W, els: {}, sockets: [], asked: [], win: {}, doc: {}, hidden: false, kept: {}, workers: [], session: signedIn ? 'token-1' : '', tickets: 0, say: {},
-              radio: { rx_hz: 434925000, tx_hz: 434925000, wide: false, tx_tone: '88.5', min_hz: 430000000, max_hz: 440000000, own_limits: false, band: 'uhf', ...radio }, state: STATE(state), granted: true, down: false };
+              radio: { rx_hz: 434925000, tx_hz: 434925000, wide: false, tx_tone: '88.5' }, state: STATE(), granted: true, down: false };
   B.W.secure = secure;
   IDS.forEach((id) => { B.els[id] = new El(); });
   html.replace(/<[a-z]+[^>]*\sid="([^"]+)"[^>]*\shidden[^>]*>/g, (_, id) => { B.els[id].hidden = true; });
@@ -61,7 +59,7 @@ function browser({ from = 'card', signedIn = false, secure = true, opus = true, 
     if (url === '/dashboard/session') return answer(B.session ? 204 : 401);
     if (url === '/app/signin' && method === 'POST') { if (f.code !== CODE) return answer(403, { ok: false, error: 'That is not the setup code of this unit.' }); B.session = `token-${++B.tickets}`; return answer(200, { ok: true, token: B.session }); }
     if (!B.session) return url === '/dashboard/radio' && method === 'GET' ? answer(401) : answer(403);
-    if (url === '/dashboard/radio' && method === 'GET') return answer(200, { ok: true, token: B.session, radio: { ...B.radio } });
+    if (url === '/dashboard/radio' && method === 'GET') return B.unread ? answer(503, { ok: false, error: B.unread }) : answer(200, { ok: true, token: B.session, radio: { ...B.radio } });
     if (f.token !== B.session) return answer(403);
     if (url === '/logout') { B.session = ''; B.sockets.forEach((s) => s.close()); return answer(0); }
     if (url === '/dashboard/radio') {
@@ -95,9 +93,7 @@ function browser({ from = 'card', signedIn = false, secure = true, opus = true, 
         if (!this.session) { no('no session: remote first'); return; }
         if (B.slowKey) { clock.api().setTimeout(() => this.key(m, yes, no), B.slowKey); return; }
         this.key(m, yes, no);
-      } else if (m.cmd === 'get_config') yes({ radio: { min_hz: B.radio.min_hz, max_hz: B.radio.max_hz, own_limits: B.radio.own_limits } });
-      else if (m.cmd === 'set_config' && !this.login) no('auth required');
-      else if (B.say[m.cmd]) no(B.say[m.cmd]);
+      } else if (B.say[m.cmd]) no(B.say[m.cmd]);
       else yes();
     }
     key(m, yes, no) {
@@ -106,26 +102,30 @@ function browser({ from = 'card', signedIn = false, secure = true, opus = true, 
     }
     owner(granted, owner, why) { this.say({ type: 'ptt', ts: 1, session: this.session, granted, owner, ...(why ? { why } : {}) }); }
   }
-  const document = { getElementById: el, createElement: (t) => new El(t), createElementNS: (_, t) => new El(t), addEventListener: (t, f) => { B.doc[t] = f; }, get hidden() { return B.hidden; } };
+  const document = { getElementById: el, createElement: (t) => new El(t), addEventListener: (t, f) => { B.doc[t] = f; }, get hidden() { return B.hidden; } };
   const window = { AudioContext: sound.Output, addEventListener: (t, f) => { B.win[t] = f; }, get isSecureContext() { return secure; } };
   const store = { getItem: (k) => B.kept[k] || null, setItem: (k, v) => { B.kept[k] = v; }, removeItem: (k) => { delete B.kept[k]; } };
   const has = { ...clock.api(), ...(opus ? sound.has : {}), Date: { now: () => clock.now }, document, window, fetch, WebSocket: Socket, URLSearchParams, sessionStorage: store, location: { origin },
                 Option: class extends El { constructor(t, v) { super('option'); this.textContent = t; this.value = v; } },
                 navigator: { mediaDevices: sound.devices, serviceWorker: { register: (f) => { B.workers.push(f); return Promise.resolve(); } } } };
-  B.page = load(['dial.js', 'ptt.js', 'sound.js', 'app.js'], null, has);
+  B.page = load(SCRIPTS, null, has);
 
   /* what somebody does */
   const ev = (o) => ({ button: 0, preventDefault() { this.stopped = true; }, target: new El(), ...o });
   const there = (id) => !el(id).hidden && !el(id).disabled && !(PART[id] && el(PART[id]).hidden);
   B.click = (id) => { if (there(id)) el(id).onclick(ev({})); return there(id); };
-  B.press = (id = 'ptt', at = {}) => { if (there(id)) el(id).onpointerdown(ev({ pointerId: 1, ...at })); };
-  B.lift = (id = 'ptt') => { if (there(id)) el(id).onpointerup(ev({ pointerId: 1 })); };
+  B.press = () => { if (there('ptt')) el('ptt').onpointerdown(ev({ pointerId: 1 })); };
+  B.lift = () => { if (there('ptt')) el('ptt').onpointerup(ev({ pointerId: 1 })); };
   B.space = (t, o = {}) => B.doc[t](ev({ code: 'Space', ...o }));
   B.signIn = async (code = CODE) => { if (from === 'card') el('pass').value = code; else [el('user').value, el('pass').value] = code === CODE ? LOGIN : ['x', code]; el('form').onsubmit(ev({})); await clock.run(20); };
   B.start = async () => { await clock.run(50); B.click('ptt'); await clock.run(50); };
   B.voice = async (ms) => { const node = last(B.W.nodes); for (let i = 0; i < ms; i += 10) { node.port.onmessage({ data: new Float32Array(480).fill(0.5) }); await clock.run(10); } };
   Object.defineProperty(B, 'ws', { get: () => last(B.sockets) });
   B.cmds = (...names) => B.sockets.flatMap((s) => s.sent).filter((m) => names.includes(m.cmd || m.type));
+  /* all that it ever sent, each kind once: the forms, with what they ask for and what is in them, and the messages, with the names in them */
+  const kinds = (l) => [...new Set(l)].sort();
+  B.forms = () => kinds(B.asked.filter((a) => a.method === 'POST').map((a) => a.op === undefined ? a.url : `${a.url} ${a.op} ${a.data}`));
+  B.says = () => kinds(B.sockets.flatMap((s) => s.sent).map((m) => Object.keys(m).filter((k) => !['id', 'cmd', 'type'].includes(k)).reduce((t, k) => `${t} ${k}`, m.cmd || m.type)));
   return B;
 }
 /* a frame of the hotspot with this much of loudness */
@@ -136,7 +136,7 @@ main('app_test', async () => {
   let b = browser(); await b.clock.run(100);
   eq([b.el('signin').hidden, b.el('work').hidden, b.el('foot').hidden, b.text('passName')], [false, true, true, 'Setup code'], 'it asks for the setup code, and shows nothing else');
   b.click('ptt'); b.press(); b.space('keydown'); await b.clock.run(3000); b.space('keyup'); b.lift();
-  b.el('dial').onkeydown({ key: 'ArrowUp', preventDefault() {} }); b.click('park'); b.click('chanAgain');
+  b.click('park'); b.click('pickGo');
   await b.clock.run(60000);
   eq([b.sockets.length, b.asked.every((a) => a.method === 'GET' && a.url === '/dashboard/session'), b.W.wanted], [0, true, null], 'whatever is pressed: no connection to the hotspot, nothing asked of the unit, no microphone');
 
@@ -147,10 +147,7 @@ main('app_test', async () => {
   eq(b.asked.filter((a) => a.method === 'POST').map((a) => [a.url, a.code]), [['/app/signin', 'not-the-code'], ['/app/signin', CODE]], 'it is sent to the unit, as a form');
   eq([b.ws.url, b.el('signin').hidden, b.el('work').hidden, b.el('pass').value], ['wss://unit.example/dashboard/ws', true, false, ''], 'the right one: the dashboard\u2019s WebSocket, and the page');
   await b.clock.run(50);
-  eq([b.text('callsign'), b.text('mhzRx'), b.text('capRx'), b.el('readTx').hidden, b.text('connText')], ['ON0TST-HS', '434.9250', 'RX / TX', true, 'connected'], 'whose it is, and its channel');
-  const js = read(WEB, 'app.js');
-  ok(js.includes('may be set from ${mhz(lim[0])} to ${mhz(lim[1])} MHz, ${r.own_limits') && js.includes("'the amateur band'"), 'the Radio tab says its limits so');
-  eq(b.text('chanSaid'), 'UHF may be set from 430.0000 to 440.0000 MHz, the amateur band.', 'and so does this');
+  eq([b.text('callsign'), b.text('connText')], ['ON0TST-HS', 'connected'], 'whose it is');
   eq([b.cmds('remote', 'ptt').length, b.text('pttText')], [0, 'Start'], 'there is no sound before somebody asks for it: a browser gives none without a press');
 
   T('starting');
@@ -202,27 +199,6 @@ main('app_test', async () => {
   b.click('mute'); ws.say(rx(s, 26)); eq([out.played.length, b.text('mute')], [25, 'Sound on'], 'muted'); b.click('mute'); ws.say(rx(s, 27)); eq(out.played.length, 26, 'and not any more');
   b.press(); await b.voice(60); ws.say(rx(s, 28)); eq(out.played.length, 26, 'nothing is played while somebody talks here'); b.lift(); await b.voice(200);
 
-  T('the dial');
-  const D = b.el('dial'), move = (a, r = 80) => D.onpointermove({ pointerId: 1, clientX: 200 + r * Math.cos(a * Math.PI / 180), clientY: 300 + r * Math.sin(a * Math.PI / 180) });
-  b.press('dial', { clientX: 280, clientY: 300 });
-  for (let a = 5; a <= 65; a += 5) move(a);
-  eq([b.text('mhzRx'), b.text('chanSaid')], ['434.9750', 'It is set when the dial rests.'], 'a finger turns it four clicks');
-  await b.clock.run(5000); eq(b.asked.filter((a) => a.op === 'channel').length, 0, 'nothing is sent while it is held');
-  b.lift('dial'); await b.clock.run(900);
-  const set = () => b.asked.filter((a) => a.op === 'channel').map((a) => JSON.parse(a.data));
-  eq(set(), [{ rx: '434.9750', tx: '434.9750', wide: false, tone: '88.5' }], 'then the channel is set as the Radio tab sets it, with the tone it has');
-  eq([b.text('chanSaid'), b.radio.rx_hz], ['The radio is on the new channel, and keeps it.', 434975000], 'and the radio has it');
-  D.onkeydown({ key: 'ArrowDown', preventDefault() {} }); D.on.wheel({ deltaY: 60, deltaMode: 0, preventDefault() {} });
-  await b.clock.run(900); eq(last(set()).rx, '434.9500', 'by the keys and the wheel too');
-  b.el('steps').kids[4].kids[0].onchange(); D.onkeydown({ key: 'PageUp', preventDefault() {} }); await b.clock.run(900);
-  eq([last(set()).rx, D.attrs['aria-valuemax']], ['440.0000', '440'], 'and never past the limit');
-  b.el('width').value = 'wide'; b.el('width').onchange(); await b.clock.run(50); eq([last(set()).wide, last(set()).rx], [true, '440.0000'], 'the width, at once');
-  b.say.channel = 'The radio is transmitting: try again when it has stopped'; D.onkeydown({ key: 'ArrowDown', preventDefault() {} }); await b.clock.run(900);
-  eq([b.text('chanSaid'), b.el('chanAsk').hidden], ['Not saved: The radio is transmitting: try again when it has stopped.', false], 'refused: it says why, and asks what to do');
-  b.say = {}; b.click('chanBack'); eq([b.text('mhzRx'), b.el('chanAsk').hidden], ['440.0000', true], 'left as it is');
-  const many = set().length; b.press(); await b.voice(60); D.onkeydown({ key: 'ArrowDown', preventDefault() {} }); await b.clock.run(900);
-  eq([set().length, b.text('chanSaid')], [many, 'Not while you talk.'], 'and not while somebody talks here'); b.lift(); await b.voice(200);
-
   T('the link and the talkgroup');
   eq([b.text('sel'), b.el('link').kids.map((o) => o.textContent)], ['SvxLink 1 \u00b7 Synthetic \u00b7 TG 9990', ['SvxLink 1 \u00b7 Synthetic', 'D-STAR 1', 'EchoLink (no connection)']], 'named as in the dashboard');
   const sent = () => { const c = { ...last(b.cmds('select', 'module', 'park')) }; delete c.id; return c; };
@@ -237,49 +213,47 @@ main('app_test', async () => {
   ws.say({ type: 'talker', active: true, slot: 1, network: 'svxlink', target: 9991, callsign: 'ON1ABC', name: 'Test' });
   ok(b.text('talker').includes('ON1ABC (Test)'), `who talks (${b.text('talker')})`);
 
+  T('the channel is the hotspot\u2019s');
+  eq([...html.matchAll(/<(?:input|select|textarea)\b[^>]*\sid="([^"]+)"/g)].map((m) => m[1]).sort(), ['link', 'module', 'pass', 'target', 'user'], 'the sign-in, the link and the talkgroup are all that can be filled in or chosen');
+  ok(!/dial|slider|frequen|width|[kM]Hz/i.test(html.replace(/<(?:meta|img)[^>]*>/g, '')), 'nothing on the page is a dial, a frequency or a width');
+  const before = b.asked.length, said = ws.sent.length;
+  Object.assign(b.state.radio, { freq_hz: 433450000, freq_tx_hz: 431200000, bandwidth: 'wide' }); ws.say(b.state); await b.clock.run(2000);
+  eq([b.asked.length - before, ws.sent.length - said, b.el('ptt').dataset.state], [0, 0, 'free'], 'it is set on the Radio tab: that is nothing to this page, which is there as before');
+  eq(b.forms(), ['/app/signin', '/dashboard/radio remote {}'], 'of all that was pressed here the unit was asked for the sign-in and the leave for a session');
+  eq(b.says(), ['heard session seq', 'module slot module', 'park', 'ping', 'ptt on', 'remote on ticket', 'select slot call', 'select slot target'], '... and the hotspot for the key, the sound and the link: never for a channel, a frequency or a bandwidth');
+  eq(b.radio, { rx_hz: 434925000, tx_hz: 434925000, wide: false, tx_tone: '88.5' }, 'and the radio is as it was');
+
   T('signed out');
   b.click('out'); await b.clock.run(100);
   eq([b.asked.some((a) => a.url === '/logout' && a.method === 'POST'), ws.readyState, b.el('signin').hidden, b.el('work').hidden], [true, 3, false, true], 'the session ends on the unit too');
   const socks = b.sockets.length; b.press(); await b.clock.run(30000); eq(b.sockets.length, socks, 'and nothing is done after it');
 
   T('signed out by somebody else');
-  b = browser({ signedIn: true }); await b.start(); b.session = '';
-  b.el('dial').onkeydown({ key: 'ArrowUp', preventDefault() {} }); await b.clock.run(1000);
-  eq([b.el('signin').hidden, b.ws.readyState], [false, 3], 'a new setup code, or the time: it asks for the code again');
+  b = browser({ signedIn: true }); await b.start(); b.session = ''; b.ws.close(); await b.clock.run(1500);
+  eq([b.el('signin').hidden, b.el('work').hidden, b.sockets.length], [false, true, 1], 'a new setup code, or the time: the unit closes the WebSocket, and it asks for the code again');
   b = browser({ signedIn: true }); await b.clock.run(50); b.session = 'token-9'; await b.start();
   eq([b.asked.filter((a) => a.op === 'remote').map((a) => a.token), b.el('ptt').dataset.state], [['token-1', 'token-9'], 'free'], 'signed in anew in another tab: with the token of now, and nothing is asked of anybody');
   b = browser({ signedIn: true }); await b.clock.run(50); b.session = ''; await b.start();
   eq([b.asked.filter((a) => a.op === 'remote').length, b.cmds('remote'), b.el('signin').hidden, b.ws.readyState], [1, [], false, 3], 'and signed out before there was a session: no number, no session, and it says so');
 
+  T('opened by who is signed in already');
+  b = browser({ signedIn: true }); await b.start();
+  eq([b.asked.map((a) => [a.method, a.url, a.token]), b.el('ptt').dataset.state], [[['GET', '/dashboard/session', undefined], ['GET', '/dashboard/session', undefined], ['GET', '/dashboard/radio', undefined], ['POST', '/dashboard/radio', 'token-1']], 'free'], 'the token of that sign-in is asked for, and then the leave for a session');
+  b = browser({ signedIn: true }); await b.clock.run(50); b.click('out'); await b.clock.run(100);
+  eq([last(b.asked).url, last(b.asked).token, b.session, b.el('signin').hidden], ['/logout', 'token-1', '', false], 'signed out from here, without a start: it ends on the unit');
+  b = browser({ signedIn: true }); b.unread = 'The unit did not answer. Try again in a moment.'; await b.start();
+  eq([b.text('connText'), b.text('pttText'), b.text('pttMore'), b.cmds('remote')], ['connected', 'No sound', b.unread, []], 'the unit has no answer for now: it says so');
+  b.unread = ''; await b.clock.run(5100); eq([b.el('ptt').dataset.state, b.cmds('remote').length], ['free', 1], '... and it is tried again by itself');
+
   T('the connection goes');
   b = browser({ signedIn: true }); await b.start(); ws = b.ws; b.press(); await b.voice(100); ws.close(); await b.clock.run(5);
-  eq([b.el('ptt').dataset.state, b.text('connText'), b.text('mhzRx'), b.W.track.enabled], ['off', 'no connection: trying again', '\u2014', true], 'nothing is shown as if it were so now');
+  eq([b.el('ptt').dataset.state, b.text('connText'), b.text('sel'), b.W.track.enabled], ['off', 'no connection: trying again', '\u2014', true], 'nothing is shown as if it were so now');
   await b.clock.run(200); eq(b.W.track.enabled, false, 'and the microphone is off'); b.lift();
   await b.clock.run(1500);
   eq([b.sockets.length, b.cmds('remote').length, last(b.cmds('remote')).ticket !== b.cmds('remote')[0].ticket, b.el('ptt').dataset.state], [2, 2, true, 'free'], 'it comes back by itself, with a session of its own, and nobody talks');
   b.away = true; b.ws.close(); const was = b.asked.length; await b.clock.run(60000); const tries = b.asked.length - was; ok(tries >= 4 && tries <= 10, `it is tried less often when nobody answers (${tries} times in a minute)`);
   b.away = false; await b.clock.run(16000); eq(b.text('connText'), 'connected', 'and found again');
   b.mute = true; const old = b.ws; await b.clock.run(60000); ok(old !== b.ws, 'a socket on which nobody says a word is given up'); b.mute = false;
-
-  T('split');
-  b = browser({ signedIn: true, radio: { rx_hz: 438800000, tx_hz: 431200000, wide: true, own_limits: true }, state: { radio: { freq_hz: 438800000, freq_tx_hz: 431200000, bandwidth: 'wide' } } });
-  await b.clock.run(100);
-  eq([b.text('capRx'), b.text('mhzRx'), b.el('readTx').hidden, b.text('mhzTx')], ['RX', '438.8000', false, '431.2000'], 'both are shown');
-  ok(b.text('chanSaid').endsWith('the limits in this unit\u2019s configuration.'), 'and whose limits they are');
-  b.click('readTx'); b.el('dial').onkeydown({ key: 'ArrowUp', preventDefault() {} }); await b.clock.run(900);
-  const chan = () => b.asked.filter((a) => a.op === 'channel').map((a) => JSON.parse(a.data)), both = () => [b.text('mhzRx'), b.text('mhzTx'), b.el('readTx').names.has('on')];
-  eq(chan(), [{ rx: '438.8000', tx: '431.2125', wide: true, tone: '88.5' }], 'and the dial turns the one that was chosen');
-  Object.assign(b.state.radio, { freq_tx_hz: 431212500 });
-  const spot = (a) => ({ clientX: 200 + 80 * Math.cos(a * Math.PI / 180), clientY: 300 + 80 * Math.sin(a * Math.PI / 180) });
-  const turn = (from, to) => { for (let a = from + 5; a <= to; a += 5) b.el('dial').onpointermove({ pointerId: 1, ...spot(a) }); };
-  b.press('dial', spot(0)); turn(0, 50); eq(both(), ['438.8000', '431.2500', true], 'by a finger too');
-  b.ws.close(); await b.clock.run(5); turn(50, 100); eq(both(), ['\u2014', '\u2014', true], 'the connection goes under the finger');
-  await b.clock.run(1500); turn(100, 200);
-  eq([b.text('connText'), ...both()], ['connected', '438.8000', '431.2125', true], 'it is back: the radio is where it was, transmit is still the one that was chosen, and that turn is over');
-  b.lift('dial'); await b.clock.run(5000); eq(chan().length, 1, '... so nothing is set that nobody chose');
-  b.press('dial', spot(0)); turn(0, 50); b.lift('dial'); await b.clock.run(900); eq([chan().length, last(chan()).rx, last(chan()).tx], [2, '438.8000', '431.2500'], 'a finger that is put down again turns it');
-  Object.assign(b.state.radio, { freq_hz: 433450000, freq_tx_hz: 433450000 }); Object.assign(b.radio, { rx_hz: 433450000, tx_hz: 433450000 }); b.ws.say(b.state); await b.clock.run(50);
-  eq([b.text('mhzRx'), b.el('readTx').hidden, b.el('readRx').names.has('on')], ['433.4500', true, true], 'one frequency again, set elsewhere: there is only that to turn');
 
   T('over plain HTTP');
   b = browser({ signedIn: true, secure: false, opus: false }); await b.clock.run(50);
@@ -301,14 +275,12 @@ main('app_test', async () => {
   eq([b.el('work').hidden, Object.keys(b.kept)], [false, ['ah_auth']], 'the right one, kept as the dashboard keeps it');
   await b.start(); b.press(); await b.voice(200);
   eq([b.cmds('remote').map(({ id, ...m }) => m), b.el('ptt').dataset.state], [[{ cmd: 'remote', on: true }], 'talking'], 'a login needs no number'); b.lift(); await b.voice(200);
-  b.el('dial').onkeydown({ key: 'ArrowUp', preventDefault() {} }); await b.clock.run(900);
-  eq([b.cmds('set_config').map(({ id, ...m }) => m), b.text('chanSaid')], [[{ cmd: 'set_config', section: 'radio', key: 'freq_rx', value: '434.9375' }, { cmd: 'set_config', section: 'radio', key: 'freq_tx', value: '434.9375' }],
-     'Saved. It needs a Restart (System panel) to take effect.'], 'the channel goes into the one configuration there is');
-  b.el('width').value = 'wide'; b.el('width').onchange(); await b.clock.run(50); eq(b.cmds('set_config').slice(2).map((m) => [m.key, m.value]), [['bandwidth', 'wide']], 'and what did not change is not written');
+  eq(b.says(), ['auth user pass', 'ptt on', 'remote on'], 'and that is all it says there: its configuration is neither read nor changed');
 
   T('what a unit is asked');
   const urls = [...read(APP, 'app.js').matchAll(/(?:fetch|post)\('([^']+)'/g)].map((m) => m[1]);
   eq([...new Set(urls)].sort(), ['/app/signin', '/dashboard/radio', '/dashboard/session', '/logout'], 'these, and no other');
+  for (const f of fs.readdirSync(APP).filter((x) => x.endsWith('.js'))) ok(!/set_config|get_config|channel'|freq|bandwidth|[rt]x_hz|\bwide\b/i.test(read(APP, f).replace(/\/\*[^]*?\*\//g, '')), `${f} has no word for a channel to set`);
 
   T('to have it on the home screen');
   eq(b.workers, ['sw.js'], 'the service worker is registered');
@@ -321,7 +293,7 @@ main('app_test', async () => {
   ok(man.icons.some((i) => i.sizes === '192x192') && man.icons.some((i) => i.sizes === '512x512' && !i.purpose) && man.icons.some((i) => i.purpose === 'maskable'), 'with the icons that a browser wants');
 
   T('what is kept there');
-  const dir = fs.readdirSync(APP).sort(), base = 'https://unit.example/app/', W = {}, box = { 'smartspot-app-0': new Map(), 'smartspot-app-1': new Map(), other: new Map() };
+  const dir = fs.readdirSync(APP).sort(), base = 'https://unit.example/app/', W = {}, box = { 'smartspot-app-1': new Map([[base + 'dial.js', {}]]), other: new Map() };
   let net = null; const went = [], wait = new Clock();
   const R = (text, o = {}) => ({ ok: true, redirected: false, text, clone() { return this; }, ...o });
   const cacheOf = (m) => ({ match: async (u) => m.get(u), put: async (u, r) => { m.set(u, r); }, addAll: async (l) => { for (const q of l) m.set(q.url, R(`first ${q.url}`)); } });
@@ -330,17 +302,17 @@ main('app_test', async () => {
     self: { registration: { scope: base }, skipWaiting: async () => {}, clients: { claim: async () => {} }, addEventListener: (t, f) => { W[t] = f; } } });
   const until = async (f) => { let p = null; f({ waitUntil: (x) => { p = x; } }); await p; };
   await until(W.install); await until(W.activate);
-  eq([...box['smartspot-app-1'].keys()].map((u) => u.slice(base.length) || 'index.html').sort(), dir.filter((f) => f !== 'sw.js'), 'the page\u2019s own files, all of them');
-  eq(Object.keys(box).sort(), ['other', 'smartspot-app-1'], 'what an older one of it kept is gone, and what is not its own stays');
+  eq([...box['smartspot-app-2'].keys()].map((u) => u.slice(base.length) || 'index.html').sort(), dir.filter((f) => f !== 'sw.js'), 'the page\u2019s own files, all of them');
+  eq(Object.keys(box).sort(), ['other', 'smartspot-app-2'], 'what the page before it kept is gone, its dial too, and what is not its own stays');
   const get = (url, method = 'GET') => { let p = null; W.fetch({ request: { url, method }, respondWith: (x) => { p = x; } }); return p; };
-  for (const u of ['/dashboard/session', '/dashboard/radio', '/dashboard/ws', '/dashboard/', '/dashboard/app.js', '/', '/logout', '/app/signin', '/app/sw.js', '/app/x', '/app/app.js/x']) eq(get('https://unit.example' + u), null, `${u} is not touched`);
+  for (const u of ['/dashboard/session', '/dashboard/radio', '/dashboard/ws', '/dashboard/', '/dashboard/app.js', '/', '/logout', '/app/signin', '/app/sw.js', '/app/dial.js', '/app/x', '/app/app.js/x']) eq(get('https://unit.example' + u), null, `${u} is not touched`);
   eq([get(base, 'POST'), get('https://unit.example/app/signin', 'POST')], [null, null], 'nor anything that is sent');
   net = async (u) => R(`now ${u}`); eq([(await get(base + 'app.js')).text, went], [`now ${base}app.js`, [[base + 'app.js', 'no-store']]], 'the unit is asked first');
   net = async () => { throw new TypeError('no network'); }; eq((await get(base + '?from=home#x')).text, `first ${base}`, 'no network: the page is there'); eq((await get(base + 'app.js')).text, `now ${base}app.js`, '... as it was last');
   net = async () => R('gone', { ok: false }); eq((await get(base + 'app.js')).text, `now ${base}app.js`, 'an error is not the page');
   net = async () => R('elsewhere', { redirected: true }); eq((await get(base + 'app.js')).text, `now ${base}app.js`, 'nor is another page');
   net = () => new Promise(() => {}); let slow = null; get(base + 'app.js').then((r) => { slow = r.text; }); await wait.run(2900); eq(slow, null, 'a slow one is waited for'); await wait.run(200); eq(slow, `now ${base}app.js`, '... for three seconds');
-  eq(box['smartspot-app-1'].size, dir.length - 1, 'and nothing was added');
+  eq(box['smartspot-app-2'].size, dir.length - 1, 'and nothing was added');
 
   T('the dashboard');
   const page = read(WEB, 'index.html'), block = page.split('<!-- remote-app -->');

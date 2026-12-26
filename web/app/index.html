@@ -31,27 +31,6 @@
 </main>
 
 <main id="work" hidden>
-  <section class="card" id="channel" aria-label="Channel">
-    <div class="reads" role="group" aria-label="What the dial turns">
-      <button type="button" class="read on" id="readRx" aria-pressed="true"><span class="cap" id="capRx">RX / TX</span><span class="mhz" id="mhzRx">—</span></button>
-      <button type="button" class="read" id="readTx" aria-pressed="false" hidden><span class="cap">TX</span><span class="mhz" id="mhzTx">—</span></button>
-    </div>
-    <div class="turn">
-      <div class="dial" id="dial" role="slider" tabindex="0" aria-label="Frequency" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-disabled="true">
-        <svg viewBox="-100 -100 200 200" aria-hidden="true">
-          <circle class="rim" r="97"/>
-          <g id="knob"><g id="notches"></g><circle class="face" r="78"/><circle class="dent" cy="-52" r="15"/></g>
-        </svg>
-      </div>
-      <fieldset class="steps" id="steps"><legend>One click</legend></fieldset>
-    </div>
-    <div class="row">
-      <label class="wide">Channel width<select id="width"><option value="wide">Wide (25 kHz)</option><option value="narrow">Narrow (12.5 kHz)</option></select></label>
-    </div>
-    <p class="said" id="chanSaid" role="status"></p>
-    <div class="row" id="chanAsk" hidden><button type="button" class="go" id="chanAgain">Try again</button><button type="button" id="chanBack">Leave it</button></div>
-  </section>
-
   <section class="card" aria-label="Link and talkgroup">
     <div class="now"><span class="sel" id="sel">—</span><span class="talker" id="talker"></span></div>
     <div class="row">
@@ -80,7 +59,6 @@
 </footer>
 
 <noscript><p class="card">This page needs JavaScript.</p></noscript>
-<script src="dial.js"></script>
 <script src="ptt.js"></script>
 <script src="sound.js"></script>
 <script src="app.js"></script>
