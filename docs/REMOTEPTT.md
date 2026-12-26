@@ -32,8 +32,31 @@ The last two were open product decisions. What is built is the careful answer to
 and the owner can still choose another ([`TODO.md`](../TODO.md)). There is no native
 phone app; a browser can install the page.
 
-Control + telemetry (who's talking, switch TG, etc.) is the JSON API in
-[`API.md`](API.md) — this file is **the audio + PTT path only**.
+### Using the remote page
+
+Sign in at `/app/` and press **Start**. Talking requires HTTPS or localhost.
+Wait for **On the air** before speaking.
+
+- **Hold** is the default. Keep the button pressed to talk and release it to stop.
+  The page waits 180 ms for a stationary press so a swipe can start without keying.
+- Swipe left or right across the button to switch modes. In **Toggle**, tap once
+  to start and again to stop. The space bar follows the same mode. This browser
+  remembers the mode. It never saves a transmission in progress.
+- Switching back to Hold stops a transmission. So do leaving or hiding the page,
+  losing focus, signing out, losing the connection or microphone, and having the
+  key refused or taken away. Talking again requires a fresh press.
+
+**lock** keeps the link while talkgroups on it can still follow. **excl** keeps
+both the link and the talkgroup, so both indicators light. Press the active
+control again to release it. On a card the page also shows shortcuts saved in
+the dashboard's Buttons tab. The selected destination is highlighted. A shortcut
+to another link stays disabled while locked, and an unavailable shortcut says why.
+
+The small meter uses the radio's RX S scale. The dBFS bar and spectrum show only
+readings received on the existing socket. A normal remote session has no spectrum
+subscription, so the grid stays empty without band data. The page starts no
+additional capture for the meter. See [`API.md`](API.md) for the control messages
+and readings.
 
 ---
 

@@ -44,7 +44,7 @@ input, select {
   display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 8px 10px; font: 1rem var(--sans); color: var(--text);
   background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
 }
-button, .btn {
+button {
   display: inline-block; min-height: 44px; padding: 9px 16px; font: 600 .95rem/1.5 var(--sans); color: var(--text); text-decoration: none;
   background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; touch-action: manipulation;
 }
@@ -53,11 +53,43 @@ button:disabled, select:disabled, input:disabled { opacity: .5; cursor: default;
 
 /* the link */
 .now { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: baseline; }
-.sel { font: 700 1.15rem var(--mono); color: var(--amber); }
+.sel { font: 700 1.15rem var(--mono); color: var(--amber); overflow-wrap: anywhere; }
 .talker { font: .9rem var(--mono); overflow-wrap: anywhere; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips button { padding: 6px 12px; font-family: var(--mono); font-weight: 400; }
 .chips button.on { color: var(--amber); border-color: var(--amber); }
+#lock.on, #excl.on { background: var(--amberbg); }
+#shortcuts { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 6px; }
+.shortcut { padding: 7px 10px; text-align: left; overflow-wrap: anywhere; }
+.shortcut span { display: block; font-size: .75rem; font-weight: 400; color: var(--muted); }
+.shortcut.current { border-color: var(--amber); color: var(--amber); background: var(--amberbg); }
+.shortcut:disabled { opacity: .8; background: var(--bg); color: var(--muted); }
+.shortcut .why { color: var(--red); }
+.shortcut.suppressed .why { color: var(--amber); }
+#pickSaid:empty { display: none; }
+
+/* The radio's S scale, average audio level and 0–8 kHz spectrum. */
+.meter {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 8px; margin: 10px 0;
+  color: var(--muted); font: .75rem var(--mono);
+}
+#smeterVal, #audRead { min-width: 11ch; text-align: right; color: var(--text); }
+#smeter, #audBar { display: flex; height: 8px; gap: 2px; }
+#smeter span, #audBar { border-radius: 2px; background: var(--line); }
+#smeter span { flex: 1; }
+#smeter .on, #audRms { background: var(--green); }
+#smeter .on:nth-child(n+5) { background: var(--amber); }
+#smeter .on:nth-child(n+10) { background: var(--red); }
+#audRms { width: 0; border-radius: inherit; }
+.plot { grid-column: 1 / -1; position: relative; height: 66px; margin-top: 3px; background: var(--bg); font-size: 10px; }
+.marks, #bands { display: flex; position: absolute; inset: 0; }
+.marks span { width: 12.5%; border-left: 1px solid var(--line); padding: 2px; }
+.marks span:first-child { margin-left: 3.75%; width: 8.75%; }
+.db { position: absolute; top: 33.333%; width: 100%; border-top: 1px solid var(--line); text-align: right; padding-right: 3px; }
+.db:last-child { top: 66.667%; }
+.marks, .db { text-shadow: 0 0 3px var(--bg), 0 0 2px var(--bg); }
+#bands { align-items: end; }
+#bands span { flex: 1; background: var(--amber); }
 
 /* the key */
 footer { position: sticky; bottom: 0; margin: 0 -12px; padding: 8px 12px max(8px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 14px); }
@@ -66,6 +98,7 @@ footer { position: sticky; bottom: 0; margin: 0 -12px; padding: 8px 12px max(8px
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 .ptt small { display: block; font-size: .85rem; font-weight: 400; }
+#pttMode { margin-top: 4px; font: .7rem var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 .ptt[data-state=start] { background: var(--amber); border-color: var(--amber); color: #14171c; }
 .ptt[data-state=free] { background: var(--greenbg); border-color: var(--green); color: var(--green); }
 .ptt[data-state=busy] { background: var(--amberbg); border-color: var(--amber); color: var(--amber); }

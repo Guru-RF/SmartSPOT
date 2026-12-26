@@ -21,8 +21,8 @@ const PTT = (() => {
      mic(on)   the microphone; mic(false) is a promise that is kept when the last of the sound has been sent
      show()    after every change */
   class Button {
-    constructor({ ptt, mic, show }) {
-      Object.assign(this, { ptt, mic, show, can: false, off: '', down: false, asked: false, mine: false, owner: 'none', no: '', note: '', turn: 0, since: 0 });
+    constructor({ ptt, mic, show, toggle = false }) {
+      Object.assign(this, { ptt, mic, show, toggle, can: false, off: '', down: false, asked: false, mine: false, owner: 'none', no: '', note: '', turn: 0, since: 0 });
     }
     /* off      there is nothing to talk to, or with
        free     nobody has the channel
@@ -40,7 +40,7 @@ const PTT = (() => {
     }
     get text() {
       const s = this.state;
-      return s === 'off' ? [this.off, ''] : s === 'free' ? ['Hold to talk', ''] : s === 'busy' ? ['Busy', WHO[this.owner] || ''] :
+      return s === 'off' ? [this.off, ''] : s === 'free' ? [this.toggle ? 'Tap to talk' : 'Hold to talk', ''] : s === 'busy' ? ['Busy', WHO[this.owner] || ''] :
         s === 'asking' ? ['One moment\u2026', ''] : s === 'talking' ? ['On the air', ''] : s === 'ending' ? ['Sending the end\u2026', ''] : ['Not now', this.no];
     }
     /* There is a session to talk in, and a microphone; or why not. */
@@ -51,7 +51,13 @@ const PTT = (() => {
       if (!can) { this.owner = 'none'; if (this.asked || this.mine) this.lose('The connection to the hotspot was lost'); }
       this.show();
     }
+    switchMode() {
+      this.toggle = !this.toggle;
+      if (this.down) this.drop();                           /* never carry a latched key into hold mode */
+      else this.show();
+    }
     press() {
+      if (this.toggle && this.down) { this.release(); return; }
       if (!this.can || this.down) return;
       const turn = ++this.turn;
       Object.assign(this, { down: true, asked: true, mine: false, no: '', note: '' });
@@ -90,14 +96,15 @@ const PTT = (() => {
     lose(why, note = why) {                                 /* no key: refused, or taken away */
       this.asked = this.mine = false;
       this.note = note;
-      if (this.down) this.no = why;
+      if (this.toggle) { this.down = false; this.note = why; }
+      else if (this.down) this.no = why;
       this.mic(false);
     }
     /* {"type":"ptt"} */
     event(m) {
+      if (m.granted && !this.asked && !this.mine) return;    /* a grant still on its way when the page dropped the key */
       this.owner = m.owner;
-      if (m.granted) { if (!this.asked) this.mine = true; }
-      else if (this.mine) {
+      if (!m.granted && this.mine) {
         this.mine = false;
         if (m.why || this.down) this.lose(TAKEN[m.why] || 'The hotspot took the key back');
       }

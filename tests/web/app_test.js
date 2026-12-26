@@ -37,7 +37,7 @@ const STATE = () => ({
 });
 
 /* The page, on a unit that gives it out one of the two ways. */
-function browser({ from = 'card', signedIn = false, secure = true, opus = true } = {}) {
+function browser({ from = 'card', signedIn = false, secure = true, opus = true, local = {} } = {}) {
   const clock = new Clock(1000), sound = sounds(clock);
   const B = { clock, W: sound.W, els: {}, sockets: [], asked: [], win: {}, doc: {}, hidden: false, kept: {}, workers: [], session: signedIn ? 'token-1' : '', tickets: 0, say: {},
               radio: { rx_hz: 434925000, tx_hz: 434925000, wide: false, tx_tone: '88.5' }, state: STATE(), granted: true, down: false };
@@ -59,6 +59,7 @@ function browser({ from = 'card', signedIn = false, secure = true, opus = true }
     if (url === '/dashboard/session') return answer(B.session ? 204 : 401);
     if (url === '/app/signin' && method === 'POST') { if (f.code !== CODE) return answer(403, { ok: false, error: 'That is not the setup code of this unit.' }); B.session = `token-${++B.tickets}`; return answer(200, { ok: true, token: B.session }); }
     if (!B.session) return url === '/dashboard/radio' && method === 'GET' ? answer(401) : answer(403);
+    if (url === '/dashboard/buttons' && method === 'GET') return answer(200, { ok: true, buttons: B.buttons || [], links: [] });
     if (url === '/dashboard/radio' && method === 'GET') return B.unread ? answer(503, { ok: false, error: B.unread }) : answer(200, { ok: true, token: B.session, radio: { ...B.radio } });
     if (f.token !== B.session) return answer(403);
     if (url === '/logout') { B.session = ''; B.sockets.forEach((s) => s.close()); return answer(0); }
@@ -105,7 +106,8 @@ function browser({ from = 'card', signedIn = false, secure = true, opus = true }
   const document = { getElementById: el, createElement: (t) => new El(t), addEventListener: (t, f) => { B.doc[t] = f; }, get hidden() { return B.hidden; } };
   const window = { AudioContext: sound.Output, addEventListener: (t, f) => { B.win[t] = f; }, get isSecureContext() { return secure; } };
   const store = { getItem: (k) => B.kept[k] || null, setItem: (k, v) => { B.kept[k] = v; }, removeItem: (k) => { delete B.kept[k]; } };
-  const has = { ...clock.api(), ...(opus ? sound.has : {}), Date: { now: () => clock.now }, document, window, fetch, WebSocket: Socket, URLSearchParams, sessionStorage: store, location: { origin },
+  const has = { ...clock.api(), ...(opus ? sound.has : {}), Date: { now: () => clock.now }, document, window, fetch, WebSocket: Socket, URLSearchParams, sessionStorage: store,
+                localStorage: { getItem: (k) => local[k], setItem: (k, v) => { local[k] = v; } }, location: { origin },
                 Option: class extends El { constructor(t, v) { super('option'); this.textContent = t; this.value = v; } },
                 navigator: { mediaDevices: sound.devices, serviceWorker: { register: (f) => { B.workers.push(f); return Promise.resolve(); } } } };
   B.page = load(SCRIPTS, null, has);
@@ -114,8 +116,12 @@ function browser({ from = 'card', signedIn = false, secure = true, opus = true }
   const ev = (o) => ({ button: 0, preventDefault() { this.stopped = true; }, target: new El(), ...o });
   const there = (id) => !el(id).hidden && !el(id).disabled && !(PART[id] && el(PART[id]).hidden);
   B.click = (id) => { if (there(id)) el(id).onclick(ev({})); return there(id); };
-  B.press = () => { if (there('ptt')) el('ptt').onpointerdown(ev({ pointerId: 1 })); };
-  B.lift = () => { if (there('ptt')) el('ptt').onpointerup(ev({ pointerId: 1 })); };
+  B.pointer = (kind, x = 0, y = 0) => { if (there('ptt')) el('ptt')['onpointer' + kind](ev({ pointerId: 1, clientX: x, clientY: y })); };
+  B.press = () => B.pointer('down');
+  B.lift = () => B.pointer('up');
+  B.hold = async () => { B.press(); await clock.run(180); };
+  B.tap = async () => { B.press(); B.lift(); await settle(); };
+  B.swipe = (dx) => { B.press(); B.pointer('move', dx, 5); B.pointer('up', dx, 5); };
   B.space = (t, o = {}) => B.doc[t](ev({ code: 'Space', ...o }));
   B.signIn = async (code = CODE) => { if (from === 'card') el('pass').value = code; else [el('user').value, el('pass').value] = code === CODE ? LOGIN : ['x', code]; el('form').onsubmit(ev({})); await clock.run(20); };
   B.start = async () => { await clock.run(50); B.click('ptt'); await clock.run(50); };
@@ -134,9 +140,10 @@ const rx = (session, seq, flags = 1, loud = 50) => Uint8Array.from([0xa7, 0x84, 
 main('app_test', async () => {
   T('nobody is signed in');
   let b = browser(); await b.clock.run(100);
+  ok(!IDS.includes('dash') && !/Dashboard/.test(html), 'no Dashboard link');
   eq([b.el('signin').hidden, b.el('work').hidden, b.el('foot').hidden, b.text('passName')], [false, true, true, 'Setup code'], 'it asks for the setup code, and shows nothing else');
   b.click('ptt'); b.press(); b.space('keydown'); await b.clock.run(3000); b.space('keyup'); b.lift();
-  b.click('park'); b.click('pickGo');
+  b.click('park'); b.click('pickGo'); b.click('lock'); b.click('excl');
   await b.clock.run(60000);
   eq([b.sockets.length, b.asked.every((a) => a.method === 'GET' && a.url === '/dashboard/session'), b.W.wanted], [0, true, null], 'whatever is pressed: no connection to the hotspot, nothing asked of the unit, no microphone');
 
@@ -157,7 +164,7 @@ main('app_test', async () => {
   eq(b.cmds('ptt'), [], 'and nothing is keyed');
 
   T('an over');
-  let ws = b.ws; b.slowKey = 60; b.press(); await settle();
+  let ws = b.ws; b.slowKey = 60; await b.hold();
   eq([b.cmds('ptt').map(({ id, ...m }) => m), b.el('ptt').dataset.state], [[{ cmd: 'ptt', on: true }], 'asking'], 'the key goes down');
   await b.voice(50);
   eq([ws.frames.length, b.W.track.enabled], [0, true], 'nothing that is said goes out before the hotspot has said yes');
@@ -180,15 +187,15 @@ main('app_test', async () => {
 
   T('somebody else has the channel');
   ws.owner(false, 'rf'); eq([b.el('ptt').dataset.state, b.text('pttMore')], ['busy', 'Somebody is on the radio'], 'it is on the button');
-  b.busy = 'rf'; b.press(); await b.voice(500);
+  b.busy = 'rf'; await b.hold(); await b.voice(500);
   eq([b.el('ptt').dataset.state, ws.frames.length > n, b.W.track.enabled], ['refused', true, false], 'refused, and the microphone is off');
   const m1 = ws.frames.length; await b.voice(300); eq(ws.frames.length, m1, 'nothing of it went'); b.lift(); b.busy = ''; ws.owner(false, 'none');
-  b.press(); await b.voice(200); ws.owner(false, 'rf', 'rf'); const m2 = ws.frames.length; await b.voice(300);
+  await b.hold(); await b.voice(200); ws.owner(false, 'rf', 'rf'); const m2 = ws.frames.length; await b.voice(300);
   eq([ws.frames.length, b.el('ptt').dataset.state, b.text('pttMore')], [m2, 'refused', 'Somebody came in on the radio'], 'the radio comes first: from then on nothing goes'); b.lift(); ws.owner(false, 'none'); await b.clock.run(200);
 
   T('a hand that is not there any more');
-  b.press(); await b.voice(100); b.win.blur(); await b.voice(200); eq(last(b.cmds('ptt')).on, false, 'the window is left');
-  b.press(); await b.voice(100); const k = b.cmds('ptt').length; b.hidden = true; b.doc.visibilitychange();
+  await b.hold(); await b.voice(100); b.win.blur(); await b.voice(200); eq(last(b.cmds('ptt')).on, false, 'the window is left');
+  await b.hold(); await b.voice(100); const k = b.cmds('ptt').length; b.hidden = true; b.doc.visibilitychange();
   eq([b.cmds('ptt').length, last(b.cmds('ptt')).on], [k + 1, false], 'the page is put away: the key goes up at once'); b.hidden = false; b.doc.visibilitychange(); await b.clock.run(200);
 
   T('what is heard');
@@ -197,7 +204,7 @@ main('app_test', async () => {
   eq([out.played.length, b.cmds('heard').map(({ id, ...m }) => m)], [25, [{ cmd: 'heard', session: s, seq: 10 }, { cmd: 'heard', session: s, seq: 20 }]], 'it is played, and the hotspot is told how far');
   ws.say(rx(s + 1, 1)); ws.say(Uint8Array.from([1, 2, 3])); eq(out.played.length, 25, 'what is not of this session is nothing');
   b.click('mute'); ws.say(rx(s, 26)); eq([out.played.length, b.text('mute')], [25, 'Sound on'], 'muted'); b.click('mute'); ws.say(rx(s, 27)); eq(out.played.length, 26, 'and not any more');
-  b.press(); await b.voice(60); ws.say(rx(s, 28)); eq(out.played.length, 26, 'nothing is played while somebody talks here'); b.lift(); await b.voice(200);
+  await b.hold(); await b.voice(60); ws.say(rx(s, 28)); eq(out.played.length, 26, 'nothing is played while somebody talks here'); b.lift(); await b.voice(200);
 
   T('the link and the talkgroup');
   eq([b.text('sel'), b.el('link').kids.map((o) => o.textContent)], ['SvxLink 1 \u00b7 Synthetic \u00b7 TG 9990', ['SvxLink 1 \u00b7 Synthetic', 'D-STAR 1', 'EchoLink (no connection)']], 'named as in the dashboard');
@@ -238,7 +245,7 @@ main('app_test', async () => {
 
   T('opened by who is signed in already');
   b = browser({ signedIn: true }); await b.start();
-  eq([b.asked.map((a) => [a.method, a.url, a.token]), b.el('ptt').dataset.state], [[['GET', '/dashboard/session', undefined], ['GET', '/dashboard/session', undefined], ['GET', '/dashboard/radio', undefined], ['POST', '/dashboard/radio', 'token-1']], 'free'], 'the token of that sign-in is asked for, and then the leave for a session');
+  eq([b.asked.map((a) => [a.method, a.url, a.token]), b.el('ptt').dataset.state], [[['GET', '/dashboard/session', undefined], ['GET', '/dashboard/session', undefined], ['GET', '/dashboard/radio', undefined], ['GET', '/dashboard/buttons', undefined], ['POST', '/dashboard/radio', 'token-1']], 'free'], 'the token of that sign-in is asked for, and then the leave for a session');
   b = browser({ signedIn: true }); await b.clock.run(50); b.click('out'); await b.clock.run(100);
   eq([last(b.asked).url, last(b.asked).token, b.session, b.el('signin').hidden], ['/logout', 'token-1', '', false], 'signed out from here, without a start: it ends on the unit');
   b = browser({ signedIn: true }); b.unread = 'The unit did not answer. Try again in a moment.'; await b.start();
@@ -246,7 +253,7 @@ main('app_test', async () => {
   b.unread = ''; await b.clock.run(5100); eq([b.el('ptt').dataset.state, b.cmds('remote').length], ['free', 1], '... and it is tried again by itself');
 
   T('the connection goes');
-  b = browser({ signedIn: true }); await b.start(); ws = b.ws; b.press(); await b.voice(100); ws.close(); await b.clock.run(5);
+  b = browser({ signedIn: true }); await b.start(); ws = b.ws; await b.hold(); await b.voice(100); ws.close(); await b.clock.run(5);
   eq([b.el('ptt').dataset.state, b.text('connText'), b.text('sel'), b.W.track.enabled], ['off', 'no connection: trying again', '\u2014', true], 'nothing is shown as if it were so now');
   await b.clock.run(200); eq(b.W.track.enabled, false, 'and the microphone is off'); b.lift();
   await b.clock.run(1500);
@@ -263,23 +270,131 @@ main('app_test', async () => {
   const pcm = new Uint8Array(8 + 640); pcm[0] = 1; pcm[2] = 5; pcm[4] = 9; b.ws.say(pcm);
   eq([b.W.outputs[0].played.length, last(b.cmds('heard'))], [1, { cmd: 'heard', stream: 5, n: 9 }], 'and is heard');
   b.press(); b.space('keydown'); await b.clock.run(500); eq([b.cmds('ptt'), b.el('ptt').dataset.state], [[], 'off'], 'the button keys nothing');
+  b.lift(); b.swipe(90); await b.tap(); eq(b.cmds('ptt'), [], 'toggle also needs HTTPS');
   ok(b.text('soundSaid').includes('Switch on Private HTTPS on the System page'), 'and what to do about it');
 
   T('given out by the hotspot program itself');
   b = browser({ from: 'daemon' }); await b.clock.run(100);
   eq([b.ws.url, b.el('signin').hidden, b.el('userRow').hidden, b.text('passName')], ['ws://127.0.0.1:9999/', false, false, 'Password'], 'its own login is asked for');
+  b.el('lock').onclick(); b.el('excl').onclick();
   b.click('ptt'); b.press(); b.space('keydown'); await b.clock.run(1000);
   eq(b.ws.sent.filter((m) => m.type !== 'ping' && m.type !== 'pong'), [], 'and nothing is sent before it');
   await b.signIn('wrong'); eq([b.text('signSaid'), b.el('work').hidden, b.kept], ['bad credentials', true, {}], 'a wrong one');
   await b.signIn(); await b.clock.run(50);
   eq([b.el('work').hidden, Object.keys(b.kept)], [false, ['ah_auth']], 'the right one, kept as the dashboard keeps it');
-  await b.start(); b.press(); await b.voice(200);
+  await b.start(); await b.hold(); await b.voice(200);
   eq([b.cmds('remote').map(({ id, ...m }) => m), b.el('ptt').dataset.state], [[{ cmd: 'remote', on: true }], 'talking'], 'a login needs no number'); b.lift(); await b.voice(200);
   eq(b.says(), ['auth user pass', 'ptt on', 'remote on'], 'and that is all it says there: its configuration is neither read nor changed');
 
+  T('locks and saved buttons');
+  ok(!b.asked.some((a) => a.url === '/dashboard/buttons'), 'the daemon has no Buttons tab');
+  b = browser({ signedIn: true }); await b.clock.run(50);
+  ok(b.el('shortcuts').hidden, 'no buttons, no row');
+  b = browser({ signedIn: true });
+  const home = { title: 'Home', link: 'reflector', kind: 'svxlink', dest: 'test.example', by: 'number', target: 9990 };
+  const echo = { title: 'Peer', link: 'echolink', kind: 'echolink', dest: 'EchoLink', by: 'number', call: 'ON0TST-R' };
+  b.buttons = [home, echo, { ...home, why: 'Disabled link' }, { ...home, by: 'alias' }, { ...home, dest: 'old.example' }];
+  b.state.links[0].dest = home.dest; b.state.links[2].dest = echo.dest;
+  await b.clock.run(50); ws = b.ws;
+  const row = () => b.el('shortcuts').kids, locked = () => ['lock', 'excl'].map((id) => b.el(id).attrs['aria-pressed']);
+  ok(!b.el('shortcuts').hidden && row()[0].names.has('current') && /Home.*SvxLink 1.*TG 9990/.test(row()[0].textContent), 'title, destination and current selection');
+  ok(row()[1].textContent.includes(echo.call) && row()[2].textContent.includes('Disabled link'), 'callsign and unusable reason');
+  for (const e of row().slice(2)) { ok(e.disabled, 'unusable'); await e.onclick(); }
+  const previous = row()[1];
+  b.click('lock'); await settle();
+  eq(locked(), ['false', 'false'], 'wait for the hotspot');
+  ws.say({ type: 'lock', kind: 'soft', on: true, slot: 1, target: 9990 });
+  eq(locked(), ['true', 'false'], 'link locked');
+  ok(row()[1].names.has('suppressed') && row()[1].disabled, 'the other link is suppressed');
+  await row()[1].onclick(); await previous.onclick();
+  eq(b.cmds('select'), [], 'even a press that began before the lock does nothing');
+  b.click('lock'); ws.say(b.state);
+  b.click('excl'); Object.assign(b.state.engine.selected, { locked: true, hard_locked: true }); ws.say(b.state);
+  eq(locked(), ['true', 'true'], 'exclusive locks the link and target, as on Control');
+  b.click('excl'); ws.say({ type: 'lock', kind: 'hard', on: false, slot: 1, target: 9990 });
+  eq(locked(), ['false', 'false'], 'both released');
+  eq(b.cmds('lock').map(({ id, ...m }) => m), [{ cmd: 'lock' }, { cmd: 'lock' }, { cmd: 'lock', kind: 'hard' }, { cmd: 'lock', kind: 'hard' }], 'the same command to engage and release');
+  await row()[0].onclick(); await row()[1].onclick();
+  eq(b.cmds('select').map(({ id, ...m }) => m), [
+    { cmd: 'select', slot: 1, link: home.link, dest: home.dest, target: home.target },
+    { cmd: 'select', slot: 3, link: echo.link, dest: echo.dest, call: echo.call },
+  ], 'number and callsign with the running slot and saved destination');
+  ws.say({ type: 'follow', slot: 1, network: 'svxlink', target: 9991 });
+  ok(!row()[0].names.has('current'), 'the highlight follows the selection');
+  b.click('out'); await b.clock.run(50);
+  ok(b.el('shortcuts').hidden && !row().length, 'no saved buttons after sign-out');
+
+  T('the small meter');
+  b = browser({ signedIn: true }); await b.clock.run(50); ws = b.ws;
+  const meter = () => [b.el('smeter').kids.filter((e) => e.names.has('on')).length, b.text('smeterVal'), b.text('audRead'), b.el('audRms').style.width, b.el('bands').kids.length];
+  const empty = [0, '—', '— dBFS', '0%', 0];
+  eq(meter(), empty, 'no readings');
+  eq(b.el('smeter').kids.length, 15, 'all S segments');
+  for (const mark of ['300', '1k', '2k', '3k', '4k', '5k', '6k', '7k', '−30', '−60']) ok(html.includes('>' + mark + '<'), mark);
+  Object.assign(b.state.radio, { cos_open: true, rssi: 90, smeter_rssi_lo: 80, smeter_rssi_hi: 100 }); ws.say(b.state);
+  eq(meter(), [7, 'S7 · 90', '— dBFS', '0%', 0], 'configured S scale alone');
+  ws.say({ type: 'rssi', cos_open: true, rssi: 100 }); ws.say({ type: 'level', carrier: true, rms_db: -30 });
+  eq(meter(), [13, 'S9+40 · 100', '−30 dBFS', '50%', 0], 'an audio reading without spectrum');
+  ws.say({ type: 'meter', rate: 16000, in: { state: 'ok', rms_db: -15, bands: [-90, -45, 0] }, out: { state: 'idle' } });
+  eq(meter(), [13, 'S9+40 · 100', '−15 dBFS', '75%', 3], 'a reading with bands');
+  eq(b.el('bands').kids.map((e) => e.style.height), ['0%', '50%', '100%'], 'the spectrum scale');
+  ws.say({ type: 'tx', cos_open: false }); await b.clock.run(1100);
+  eq(meter(), empty, 'closed squelch and old audio');
+  eq([b.says(), b.W.wanted], [[], null], 'no request for audio or capture');
+
+  T('swipe and toggle');
+  const local = {}, keys = () => b.cmds('ptt').map((m) => m.on);
+  b = browser({ signedIn: true, local }); await b.start();
+  ok(b.text('pttMode').includes('Hold'), 'hold by default');
+  b.press(); b.pointer('move', 20); await b.clock.run(400); b.pointer('up', 90);
+  eq([keys(), b.text('pttText'), b.W.track.enabled], [[], 'Tap to talk', false], 'even a slow swipe sends no key-down');
+  ok(b.text('pttMode').includes('Toggle'), 'the mode is on the button');
+  b.swipe(-100); await b.clock.run(500);
+  eq([keys(), b.text('pttText')], [[], 'Hold to talk'], 'back without keying');
+  b.press(); b.pointer('cancel'); await b.clock.run(500);
+  b.swipe(90); b.press(); b.pointer('cancel'); b.press(); b.pointer('up', 4, 60);
+  eq(keys(), [], 'neither cancellation nor a vertical drag is a tap');
+  b.press(); await b.clock.run(300); eq(keys(), [], 'toggle waits until the finger lifts');
+  b.lift(); await b.voice(500);
+  eq([keys(), b.el('ptt').dataset.state, b.W.track.enabled], [[true], 'talking', true], 'one tap keeps talking');
+  b.ws.say(rx(b.ws.session, 1));
+  ok(b.ws.frames.length && !b.W.outputs[0].played.length, 'the microphone goes out and nothing is played back');
+  await b.tap(); await b.clock.run(200);
+  eq([keys(), b.W.track.enabled], [[true, false], false], 'second tap ends the over');
+  await b.tap(); b.swipe(-90);
+  eq([keys(), b.text('pttText')], [[true, false, true, false], 'Hold to talk'], 'return to hold immediately drops a live toggle');
+  await b.hold(); b.lift(); await b.clock.run(200);
+  eq(keys().slice(4), [true, false], 'hold again releases on lift');
+  b.swipe(90);
+
+  T('a toggle never restarts by itself');
+  b = browser({ signedIn: true, local }); await b.start();
+  eq([b.text('pttText'), keys()], ['Tap to talk', []], 'only the mode survives a new page');
+  b.busy = 'rf'; await b.tap(); await b.clock.run(200);
+  eq([keys(), b.W.track.enabled, b.text('pttNote')], [[true], false, 'Somebody is on the radio'], 'a refusal ends the tap');
+  b.busy = ''; await b.tap(); b.ws.owner(false, 'rf', 'rf'); await b.clock.run(200);
+  eq([keys(), b.W.track.enabled], [[true, true], false], 'a fresh tap can ask again and RF takes the key');
+  b.ws.owner(false, 'none'); await b.tap(); b.hidden = true; b.doc.visibilitychange();
+  eq(keys().slice(-2), [true, false], 'hidden, unkey at once');
+  b.hidden = false; b.doc.visibilitychange(); await b.clock.run(200);
+  await b.tap(); ok(b.down, 'keyed again'); b.win.pagehide();
+  eq([b.down, keys().slice(-2)], [false, [true, false]], 'leaving the page unkeys');
+  await b.tap(); ok(b.down, 'keyed before socket loss'); ws = b.ws; ws.close(); await b.clock.run(1500);
+  eq([b.W.track.enabled, b.el('ptt').dataset.state, b.ws !== ws, b.ws.sent.some((m) => m.cmd === 'ptt')], [false, 'free', true, false], 'lost socket stops the mic, reconnect leaves the key up');
+  await b.tap(); ok(b.down, 'keyed on the new socket'); b.slow = 500; b.click('out');
+  eq([b.down, keys().slice(-2)], [false, [true, false]], 'unkey before the sign-out request finishes');
+  await b.clock.run(600);
+  ok(b.el('work').hidden && !b.W.track.enabled, 'signed out and silent');
+  b = browser({ signedIn: true, local }); await b.start(); await b.tap();
+  ws = b.ws; b.mute = true; await b.clock.run(50); b.win.online(); await b.clock.run(3200);
+  eq([keys(), ws.readyState, b.W.track.enabled], [[true, false], 3, false], 'a stalled socket still gets a key-up before it is closed');
+  b = browser({ signedIn: true }); await b.start();
+  b.press(); b.hidden = true; b.doc.visibilitychange(); await b.clock.run(500);
+  eq(keys(), [], 'hiding cancels a pending hold');
+
   T('what a unit is asked');
   const urls = [...read(APP, 'app.js').matchAll(/(?:fetch|post)\('([^']+)'/g)].map((m) => m[1]);
-  eq([...new Set(urls)].sort(), ['/app/signin', '/dashboard/radio', '/dashboard/session', '/logout'], 'these, and no other');
+  eq([...new Set(urls)].sort(), ['/app/signin', '/dashboard/buttons', '/dashboard/radio', '/dashboard/session', '/logout'], 'these, and no other');
   for (const f of fs.readdirSync(APP).filter((x) => x.endsWith('.js'))) ok(!/set_config|get_config|channel'|freq|bandwidth|[rt]x_hz|\bwide\b/i.test(read(APP, f).replace(/\/\*[^]*?\*\//g, '')), `${f} has no word for a channel to set`);
 
   T('to have it on the home screen');
@@ -302,17 +417,17 @@ main('app_test', async () => {
     self: { registration: { scope: base }, skipWaiting: async () => {}, clients: { claim: async () => {} }, addEventListener: (t, f) => { W[t] = f; } } });
   const until = async (f) => { let p = null; f({ waitUntil: (x) => { p = x; } }); await p; };
   await until(W.install); await until(W.activate);
-  eq([...box['smartspot-app-2'].keys()].map((u) => u.slice(base.length) || 'index.html').sort(), dir.filter((f) => f !== 'sw.js'), 'the page\u2019s own files, all of them');
-  eq(Object.keys(box).sort(), ['other', 'smartspot-app-2'], 'what the page before it kept is gone, its dial too, and what is not its own stays');
+  eq([...box['smartspot-app-3'].keys()].map((u) => u.slice(base.length) || 'index.html').sort(), dir.filter((f) => f !== 'sw.js'), 'the page\u2019s own files, all of them');
+  eq(Object.keys(box).sort(), ['other', 'smartspot-app-3'], 'what the page before it kept is gone, its dial too, and what is not its own stays');
   const get = (url, method = 'GET') => { let p = null; W.fetch({ request: { url, method }, respondWith: (x) => { p = x; } }); return p; };
-  for (const u of ['/dashboard/session', '/dashboard/radio', '/dashboard/ws', '/dashboard/', '/dashboard/app.js', '/', '/logout', '/app/signin', '/app/sw.js', '/app/dial.js', '/app/x', '/app/app.js/x']) eq(get('https://unit.example' + u), null, `${u} is not touched`);
+  for (const u of ['/dashboard/session', '/dashboard/buttons', '/dashboard/radio', '/dashboard/ws', '/dashboard/', '/dashboard/app.js', '/', '/logout', '/app/signin', '/app/sw.js', '/app/dial.js', '/app/x', '/app/app.js/x']) eq(get('https://unit.example' + u), null, `${u} is not touched`);
   eq([get(base, 'POST'), get('https://unit.example/app/signin', 'POST')], [null, null], 'nor anything that is sent');
   net = async (u) => R(`now ${u}`); eq([(await get(base + 'app.js')).text, went], [`now ${base}app.js`, [[base + 'app.js', 'no-store']]], 'the unit is asked first');
   net = async () => { throw new TypeError('no network'); }; eq((await get(base + '?from=home#x')).text, `first ${base}`, 'no network: the page is there'); eq((await get(base + 'app.js')).text, `now ${base}app.js`, '... as it was last');
   net = async () => R('gone', { ok: false }); eq((await get(base + 'app.js')).text, `now ${base}app.js`, 'an error is not the page');
   net = async () => R('elsewhere', { redirected: true }); eq((await get(base + 'app.js')).text, `now ${base}app.js`, 'nor is another page');
   net = () => new Promise(() => {}); let slow = null; get(base + 'app.js').then((r) => { slow = r.text; }); await wait.run(2900); eq(slow, null, 'a slow one is waited for'); await wait.run(200); eq(slow, `now ${base}app.js`, '... for three seconds');
-  eq(box['smartspot-app-2'].size, dir.length - 1, 'and nothing was added');
+  eq(box['smartspot-app-3'].size, dir.length - 1, 'and nothing was added');
 
   T('the dashboard');
   const page = read(WEB, 'index.html'), block = page.split('<!-- remote-app -->');

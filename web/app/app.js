@@ -37,7 +37,7 @@ function alive(ms) {
 }
 function lost() {
   const s = ws;
-  ws = null; down();
+  down(); ws = null;                               /* try key-up while the socket still appears open */
   if (s) s.close();
   connect();
 }
@@ -47,7 +47,7 @@ const own = { cache: 'no-store', credentials: 'same-origin' };
 const post = (path, fields) => fetch(path, { ...own, method: 'POST', redirect: 'manual', body: new URLSearchParams(fields) });
 
 const card = {
-  dash: '/dashboard/', token: '',
+  token: '',
   url: () => location.origin.replace(/^http/, 'ws') + '/dashboard/ws',
   passName: 'Setup code',
   why: 'The setup code of this unit is asked for here, as on the dashboard. It is in SMARTSPOT-ACCESS.txt on the SD card.',
@@ -74,7 +74,6 @@ const card = {
 };
 
 const daemon = {
-  dash: '/',
   url: () => location.origin.replace(/^http/, 'ws') + '/',
   passName: 'Password',
   why: 'The login of the hotspot, as on the dashboard: [control] username and password in its configuration.',
@@ -125,7 +124,11 @@ $('form').onsubmit = (e) => {
     if (host === daemon) enter(); else connect();
   });
 };
-$('out').onclick = () => host.signOut().then(signedOut);
+$('out').onclick = () => {
+  up = false;
+  gone();                                          /* before waiting for the logout request */
+  host.signOut().then(signedOut);
+};
 
 function later() {
   conn('no connection: trying again', 'bad');
@@ -144,7 +147,6 @@ function connect() {
 }
 function open() {
   if (ws) return;
-  $('dash').href = host.dash;
   const s = ws = new WebSocket(host.url());
   s.binaryType = 'arraybuffer';
   s.onopen = () => { if (s === ws) enter(); };
@@ -165,15 +167,16 @@ function enter() {
     if (!ok) { signIn(); return; }
     up = true; wait = 1000;
     show('work'); conn('connected', 'ok');
-    session();
+    links(); loadButtons(); session();
   });
 }
 function down() {                                  /* nothing stays here as if it were so now */
-  up = false; talkIn = 0; stream = -1; S = talker = null; picked = -1;
+  up = false; gone();
+  talkIn = 0; stream = -1; S = talker = buttons = null; picked = -1;
   asked.forEach((done) => done({ ok: false, error: 'the connection was lost' }));
   clearTimeout(soundAgain);
   if (ears) ears.hush();
-  key.ready(false, 'No connection'); links();
+  key.ready(false, 'No connection'); links(); signal(); audio();
 }
 
 /* ---- the state of the hotspot ---- */
@@ -182,9 +185,36 @@ function event(m) {
   switch (m.type) {
     case 'ping': sendRaw({ type: 'pong' }); break;
     case 'hello': text('callsign', (m.node && m.node.callsign) || ''); break;
-    case 'state': S = m; talker = m.talker || null; links(); break;
+    case 'state': S = m; talker = m.talker || null; links(); signal(); break;
+    case 'tx': case 'rssi':
+      if (S && S.radio) {
+        if (m.type === 'tx') S.radio.cos_open = m.cos_open;
+        if (!m.cos_open) S.radio.rssi = -1;
+        else if (m.type === 'rssi' && S.radio.cos_open) S.radio.rssi = m.rssi;
+        signal();
+      }
+      break;
+    case 'level': audio(m.carrier ? m : null); break;
+    case 'meter': {
+      const side = m.out && m.out.state === 'ok' ? m.out : m.in;
+      audio(side && side.state === 'ok' ? side : null, m.rate);
+      break;
+    }
+    case 'lock':
+      if (S && (m.kind === 'soft' || m.kind === 'hard')) {
+        const sel = S.engine.selected, l = S.links.find((x) => x.slot === m.slot);
+        if (m.on && l) Object.assign(sel, { slot: m.slot, network: l.network, target: m.target });
+        sel.locked = m.on; sel.hard_locked = m.on && m.kind === 'hard';
+        links();
+      }
+      break;
     case 'select': case 'follow': case 'revert':
-      if (S) { Object.assign(S.engine.selected, { slot: m.slot, network: m.network, target: m.target }); links(); }
+      if (S) {
+        const sel = S.engine.selected;
+        Object.assign(sel, { slot: m.slot, network: m.network, target: m.target });
+        if (m.type === 'select') { sel.locked = m.locked; if (!m.locked) sel.hard_locked = false; }
+        links();
+      }
       break;
     case 'link':
       if (S) { S.links.filter((l) => l.slot === m.slot).forEach((l) => { l.connected = m.connected; }); links(); }
@@ -218,6 +248,12 @@ function links() {
   const at = (slot) => all.find((l) => l.slot === slot);
   if (!at(picked)) picked = -1;
   const l = at(picked) || at(sel.slot) || all[0], here = at(sel.slot);
+  for (const [id, on] of [['lock', sel.locked], ['excl', sel.hard_locked]]) {
+    $(id).disabled = !up || !S;
+    $(id).classList.toggle('on', !!on);
+    $(id).setAttribute('aria-pressed', String(!!on));
+  }
+  shortcuts();
   text('sel', !S ? '\u2014' : sel.target ? `${here ? title(here) : sel.network} \u00b7 ${place(sel.network, sel.target, here)}` : 'Parked');
   const t = talker, on = t && at(t.slot);
   text('talker', !t ? '' : '\u25b6 ' + [who(t), t.slot === sel.slot && t.target === sel.target ? '' : `${on ? title(on) : t.network}${t.target ? ' ' + place(t.network, t.target, on) : ''}`].filter(Boolean).join(' \u00b7 '));
@@ -241,9 +277,11 @@ function links() {
   }));
 }
 function pick(name, args) {
-  cmd(name, args).then((r) => {
+  if (!up || !S) return;
+  return cmd(name, args).then((r) => {
     said('pickSaid', r.ok ? '' : `Not selected: ${r.error}.`, true);
     if (r.ok) { picked = -1; $('target').value = ''; links(); }
+    return r;
   });
 }
 $('link').onchange = () => { picked = +$('link').value; said('pickSaid', ''); links(); };
@@ -257,6 +295,92 @@ $('pick').onsubmit = (e) => {
   else said('pickSaid', l.network === 'echolink' ? 'Give a callsign or a node number.' : 'Give a number.', true);
 };
 $('park').onclick = () => pick('park', {});
+function lock(args) {
+  if (up && S) cmd('lock', args).then((r) => said('pickSaid', r.ok ? '' : r.error, true));
+}
+$('lock').onclick = () => lock({});
+$('excl').onclick = () => lock({ kind: 'hard' });
+
+/* The card keeps the buttons. Only the running link with the same destination can give one its slot. */
+let buttons = null, pressing = false;
+async function loadButtons() {
+  if (host !== card || !up) return;
+  const s = ws;
+  try {
+    const r = await fetch('/dashboard/buttons', own);
+    if (r.status === 401 && s === ws) { signedOut(); return; }
+    const m = await r.json();
+    if (s !== ws || !up || !m.ok || !Array.isArray(m.buttons)) return;
+    buttons = m; delete drawn.shortcuts;
+    shortcuts();
+  } catch (_) { /* the link and the talkgroup still work without these */ }
+}
+function shortcut(b) {
+  const sel = S ? S.engine.selected : {};
+  const l = S && b.link && b.dest && S.links.find((x) => x.slot >= 0 && x.link === b.link && x.dest === b.dest);
+  const usable = b.by === 'number' && (b.call || Number.isInteger(b.target));
+  const why = b.why || (!usable ? 'Choose a new target' : !l ? 'Link unavailable' : '');
+  const suppressed = !why && (sel.locked || sel.hard_locked) && l.slot !== sel.slot;
+  const current = !why && !b.call && l.slot === sel.slot && b.target === sel.target;
+  const saved = (buttons.links || []).find((x) => x.section === b.section);
+  const link = title({ link: b.section || b.link, network: b.kind, label: saved ? saved.name : l && l.label });
+  const target = b.call || place(b.kind, b.target, l);
+  const to = link + ' · ' + (b.name ? `${b.name} (${target})` : target);
+  return { b, to, current, suppressed, why: why || (suppressed ? 'Locked' : ''), slot: l && l.slot };
+}
+function shortcuts() {
+  const rows = buttons ? buttons.buttons.map(shortcut) : [];
+  $('shortcuts').hidden = !rows.length;
+  redraw('shortcuts', JSON.stringify(rows), () => rows.map(({ b, to, current, suppressed, why }) => {
+    const e = document.createElement('button'), dest = document.createElement('span');
+    e.type = 'button'; e.disabled = !!why;
+    e.className = 'shortcut' + (current ? ' current' : '') + (suppressed ? ' suppressed' : '');
+    e.setAttribute('aria-pressed', String(current));
+    e.textContent = b.title; dest.textContent = to; e.append(dest);
+    if (why) { const w = document.createElement('span'); w.className = 'why'; w.textContent = why; e.append(w); }
+    e.onclick = async () => {
+      if (!up || !buttons || !buttons.buttons.includes(b) || pressing || e.disabled) return;
+      const n = shortcut(b);
+      if (n.why) return;
+      pressing = true;
+      const r = await pick('select', { slot: n.slot, link: b.link, dest: b.dest, ...(b.call ? { call: b.call } : { target: b.target }) });
+      pressing = false;
+      if (!r.ok) loadButtons();
+    };
+    return e;
+  }));
+}
+
+/* ---- the dashboard's S scale, and only the audio readings that come on this socket ---- */
+const segments = Array.from({ length: 15 }, () => document.createElement('span'));
+$('smeter').replaceChildren(...segments);
+function signal() {
+  const r = (S && S.radio) || {}, v = r.rssi;
+  const ext = r.smeter_notenna2 === false;
+  const lo = ext ? 79 : r.smeter_rssi_lo ?? 79, hi = ext ? 100 : r.smeter_rssi_hi ?? 100;
+  const live = r.cos_open && Number.isInteger(v) && v >= 0 && v <= 255;
+  /* The high calibration point is S9+40 on the dummy load and S9+60 on the external antenna. */
+  const scaled = live && hi > lo ? Math.round(1 + (v - lo) / (hi - lo) * (ext ? 14 : 12)) : 0;
+  const n = Math.max(live && ext ? 1 : 0, Math.min(15, scaled));
+  segments.forEach((s, i) => s.classList.toggle('on', i < n));
+  text('smeterVal', live ? (n <= 9 ? 'S' + n : 'S9+' + (n - 9) * 10) + ' · ' + v : '—');
+}
+let stale = null;
+function audio(side, rate) {
+  clearTimeout(stale);
+  const valid = (v) => Number.isFinite(v) && v >= -120 && v <= 0;
+  const db = side && side.rms_db, live = valid(db);
+  text('audRead', (live ? String(Math.round(db)).replace('-', '−') : '—') + ' dBFS');
+  $('audRms').style.width = (live ? Math.max(0, 1 + db / 60) * 100 : 0) + '%';
+  const bins = side && side.bands;
+  const bands = rate === 16000 && Array.isArray(bins) && bins.length <= 256 && bins.every(valid) ? bins : [];
+  redraw('bands', JSON.stringify(bands), () => bands.map((v) => {
+    const bar = document.createElement('span');
+    bar.style.height = Math.max(0, 1 + v / 90) * 100 + '%';
+    return bar;
+  }));
+  if (live || bands.length) stale = setTimeout(audio, 1000);
+}
 
 /* ---- to hear and to talk ---- */
 const WHY = {                                      /* why it is listening only: on the button, and in full */
@@ -272,7 +396,11 @@ let trouble = '', soundAgain = null;               /* why there is no sound, for
 let early = [], keyWas = '', noteOff = null;
 const opus = () => SOUND.Ears.can();
 
+const MODE = 'smartspot.pttMode';
+let toggle = false;
+try { toggle = localStorage.getItem(MODE) === 'toggle'; } catch (_) {}
 const key = new PTT.Button({
+  toggle,
   ptt: (on) => { if (!on) talk(null); return ask({ cmd: 'ptt', on }, 4000).then((r) => { if (r.error === 'timeout') lost(); return r; }); },
   mic: (on) => { if (!on) return mic ? mic.stop() : Promise.resolve(); early = []; mic.start(); return Promise.resolve(); },
   show: keyShow,
@@ -296,6 +424,7 @@ function keyShow() {
   const [a, more] = s === 'start' ? (window.isSecureContext ? ['Start', 'Sound and microphone'] : ['Listen', WHY.insecure[0]]) :
     started === 'asking' ? ['One moment\u2026', 'The browser asks for the microphone'] : key.text;
   text('pttText', a);
+  text('pttMode', (key.toggle ? 'Toggle' : 'Hold') + (s === 'talking' ? (key.toggle ? ' · tap to stop' : ' · release to stop') : ' · ↔ swipe to switch'));
   text('pttMore', s === 'talking' ? clock() : s === 'off' && up ? trouble || (no ? WHY[no][0] : '') : more);
   b.disabled = started === 'asking';
   const mine = s === 'asking' || s === 'talking' || s === 'ending';
@@ -311,7 +440,7 @@ function why() {                                   /* what somebody has to know 
   const s = $('soundSaid');
   $('mute').hidden = started !== 'yes';
   text('mute', muted ? 'Sound on' : 'Mute');
-  s.textContent = no ? WHY[no][1] : started === 'yes' ? 'The microphone is open while this page is. Nothing of it is sent but while the button is held.' : '';
+  s.textContent = no ? WHY[no][1] : started === 'yes' ? 'The microphone stays open on this page. Audio is sent only while you transmit.' : '';
   if (window.isSecureContext) return;
   if (host !== card) { s.textContent = 'A browser gives the microphone, and lets a page be installed, on HTTPS only (or on the machine itself, at localhost).'; return; }
   const a = document.createElement('a');
@@ -327,7 +456,7 @@ async function start() {                           /* on a press: a browser give
   no = opus() ? SOUND.Mic.not() : window.isSecureContext ? 'no encoder' : 'insecure';
   if (!no && !mic) {
     const m = new SOUND.Mic(ears.ctx, { packet: talk, level: (v) => { $('level').style.transform = `scaleX(${v > 0 ? Math.max(0, Math.min(1, 1 + Math.log10(v) / 2.5)) : 0})`; },
-                                        gone: () => { mic = null; no = 'no microphone'; key.ready(false, 'Listening only'); why(); } });
+                                        gone: () => { mic = null; no = 'no microphone'; gone(); key.ready(false, 'Listening only'); why(); } });
     try { await m.open(); mic = m; } catch (e) { no = WHY[e.message] ? e.message : 'no microphone'; }
   }
   started = 'yes';
@@ -366,27 +495,68 @@ function heard(buf) {
   sendRaw({ cmd: 'heard', stream, n: v.getUint32(4, true) });
   if (ears) ears.play(Float32Array.from({ length: n }, (_, i) => v.getInt16(8 + 2 * i, true) / 32768), SOUND.RATE, 'pcm');
 }
+let finger = null, space = false;
+function gone() {
+  if (finger) clearTimeout(finger.timer);
+  finger = null; space = false; key.drop();
+}
 {
   const b = $('ptt');
-  let finger = null, space = false;
+  let swiped = false;
   const first = () => started !== 'yes' || no === 'denied' || no === 'no microphone';      /* it is not a PTT yet */
-  const release = () => { finger = null; space = false; key.release(); };
-  const gone = () => { finger = null; space = false; key.drop(); };
-  b.onclick = () => { if (started !== 'asking' && first()) start(); };
+  const active = () => up && !document.hidden && key.can;
+  b.onclick = () => { if (!swiped && up && started !== 'asking' && first()) start(); };
   b.oncontextmenu = (e) => e.preventDefault();     /* a finger that stays is no question about the button */
+  /* A stationary press commits to hold after a short pause. Movement before then cancels the timer,
+     even for a slow swipe. Once keyed, sliding a finger never changes mode. */
   b.onpointerdown = (e) => {
-    if (finger !== null || e.button || started !== 'yes') return;
-    finger = e.pointerId; b.setPointerCapture(finger);
-    ears.ctx.resume().catch(() => {});
-    key.press();
+    if (finger || space || e.button || !up || document.hidden) return;
+    swiped = false;
+    b.setPointerCapture(e.pointerId);
+    const f = finger = { id: e.pointerId, x: e.clientX, y: e.clientY, ready: active(), down: key.down };
+    if (ears) ears.ctx.resume().catch(() => {});
+    if (f.ready && !key.toggle) f.timer = setTimeout(() => {
+      if (finger === f && active()) { f.held = true; key.press(); }
+    }, 180);
   };
-  b.onpointerup = b.onpointercancel = b.onlostpointercapture = (e) => { if (e.pointerId === finger) release(); };
+  b.onpointermove = (e) => {
+    const f = finger;
+    if (!f || f.id !== e.pointerId || f.held) return;
+    const x = Math.abs(e.clientX - f.x), y = Math.abs(e.clientY - f.y);
+    if (x > 12 || y > 12) { clearTimeout(f.timer); f.moved = true; }
+    if (x >= 44 && x > 1.5 * y) swiped = true;
+  };
+  b.onpointerup = (e) => {
+    const f = finger;
+    if (!f || f.id !== e.pointerId) return;
+    b.onpointermove(e);
+    clearTimeout(f.timer); finger = null;
+    if (f.held) key.release();
+    else if (swiped) {
+      key.switchMode();
+      try { localStorage.setItem(MODE, key.toggle ? 'toggle' : 'hold'); } catch (_) {}
+    } else if (key.toggle && f.ready && active() && !f.moved && f.down === key.down) key.press();
+  };
+  b.onpointercancel = b.onlostpointercapture = (e) => {
+    if (!finger || finger.id !== e.pointerId) return;
+    clearTimeout(finger.timer);
+    if (finger.held) key.release();
+    finger = null;
+  };
   /* the space bar, where it has nothing else to do */
   const free = (e) => e.code === 'Space' && !first() && !(e.target.closest && e.target.closest('input, select, a, button:not(#ptt)'));
-  document.addEventListener('keydown', (e) => { if (!free(e)) return; e.preventDefault(); if (!e.repeat && !space) { space = true; key.press(); } });
-  document.addEventListener('keyup', (e) => { if (e.code !== 'Space' || !space) return; e.preventDefault(); release(); });
+  document.addEventListener('keydown', (e) => {
+    if (!free(e)) return;
+    e.preventDefault();
+    if (!e.repeat && !space && !finger && active()) { space = true; key.press(); }
+  });
+  document.addEventListener('keyup', (e) => {
+    if (e.code !== 'Space' || !space) return;
+    e.preventDefault(); space = false;
+    if (!key.toggle) key.release();
+  });
   /* nobody holds a button of a page that is not there */
-  window.addEventListener('blur', release);
+  window.addEventListener('blur', gone);
   window.addEventListener('pagehide', gone);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { gone(); return; }
@@ -406,5 +576,5 @@ $('install').onclick = () => { const o = offer; offer = null; $('install').hidde
 $('keep').hidden = navigator.standalone !== false;           /* an iPhone or an iPad, in its browser: there it goes by hand */
 if (navigator.serviceWorker) navigator.serviceWorker.register('sw.js').catch(() => {});
 
-keyShow(); links(); connect();
+keyShow(); links(); signal(); audio(); connect();
 })();

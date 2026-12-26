@@ -33,8 +33,21 @@
 <main id="work" hidden>
   <section class="card" aria-label="Link and talkgroup">
     <div class="now"><span class="sel" id="sel">—</span><span class="talker" id="talker"></span></div>
+    <div class="meter" role="group" aria-label="Signal and audio">
+      <span>RX S</span><div id="smeter" aria-hidden="true"></div><span id="smeterVal">—</span>
+      <span>Audio</span><div id="audBar" aria-hidden="true"><span id="audRms"></span></div><span id="audRead">— dBFS</span>
+      <div class="plot" role="img" aria-label="Audio spectrum from 0 to 8 kilohertz">
+        <div id="bands"></div>
+        <div class="marks"><span>300</span><span>1k</span><span>2k</span><span>3k</span><span>4k</span><span>5k</span><span>6k</span><span>7k</span></div>
+        <span class="db">−30</span><span class="db">−60</span>
+      </div>
+    </div>
     <div class="row">
       <label class="wide">Mode (link)<select id="link"></select></label>
+      <div class="chips">
+        <button type="button" id="lock" title="Keep this link and follow talkgroups on it" aria-pressed="false">lock</button>
+        <button type="button" id="excl" title="Keep this link and this talkgroup" aria-pressed="false">excl</button>
+      </div>
     </div>
     <div class="chips" id="chips"></div>
     <form class="row" id="pick">
@@ -42,19 +55,20 @@
       <button type="submit" class="go" id="pickGo">Select</button>
       <button type="button" id="park">Park</button>
     </form>
+    <div id="shortcuts" role="group" aria-label="Shortcuts" hidden></div>
     <p class="said" id="pickSaid" role="status"></p>
   </section>
 
   <section class="card quiet" id="about">
     <p class="note" id="soundSaid"></p>
-    <div class="row"><button type="button" id="mute" hidden>Mute</button><button type="button" id="install" hidden>Install</button><a class="btn" id="dash" href="/">Dashboard</a><button type="button" id="out">Sign out</button></div>
+    <div class="row"><button type="button" id="mute" hidden>Mute</button><button type="button" id="install" hidden>Install</button><button type="button" id="out">Sign out</button></div>
     <p class="note" id="keep" hidden>To keep this on the home screen: Share, then Add to Home Screen.</p>
   </section>
 </main>
 
 <footer id="foot" hidden>
   <div class="level" aria-hidden="true"><span id="level"></span></div>
-  <button type="button" class="ptt" id="ptt" data-state="off"><span id="pttText">Start</span><small id="pttMore"></small></button>
+  <button type="button" class="ptt" id="ptt" data-state="off"><span id="pttText">Start</span><small id="pttMore"></small><small id="pttMode"></small></button>
   <p class="note" id="pttNote" role="status"></p>
 </footer>
 

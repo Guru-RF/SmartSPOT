@@ -2,7 +2,7 @@
 /* So that /app/ can be installed, and opens at once. What is kept is the page itself, the files of this list, and nothing
    else: no answer of the hotspot, no sound. They are asked of the unit each time, and what is kept is for when it does not
    answer; the page says then that there is no connection. */
-const KEPT = 'smartspot-app-2';                    /* another number when the list changes: what the page before kept is taken away then */
+const KEPT = 'smartspot-app-3';                    /* another number when the list changes: what the page before kept is taken away then */
 const FILES = ['./', 'style.css', 'ptt.js', 'sound.js', 'app.js', 'worklet.js', 'manifest.webmanifest',
                'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-full-512.png'];
 const OWN = new Set(FILES.map((f) => new URL(f, self.registration.scope).href));

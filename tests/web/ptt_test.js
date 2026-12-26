@@ -145,6 +145,24 @@ main('ptt_test', async () => {
   eq(k.state, 'refused', 'still held: it wants a new press'); k.release(); k.press(); eq(k.state, 'asking', '... which it takes');
   k = button().key; k.press(); k.press(); k.press(); eq(k.turn, 1, 'one press is one, however often it is told');
 
+  T('toggle');
+  b = button(); k = b.key; k.switchMode();
+  eq([k.toggle, k.text[0], b.did], [true, 'Tap to talk', []], 'switching modes does not key');
+  k.press(); await b.yes(); await clock.run(5000);
+  eq([k.state, k.down], ['talking', true], 'one tap');
+  k.press(); await clock.run(100); k.event(BUSY('none'));
+  eq([k.down, b.did], [false, ['mic', 'down', 'mute', 'up']], 'next tap releases after the tail');
+  k.press(); await b.answer({ ok: false, error: 'busy: rf' });
+  eq([k.down, k.mine, k.note], [false, false, PTT.WHO.rf], 'a refused toggle is over');
+  k.press(); await b.yes(); k.event({ ...BUSY('rf'), why: 'rf' });
+  eq([k.down, k.mine, k.state], [false, false, 'busy'], 'a preempted toggle is over');
+  k.press(); await b.yes(); k.ready(false, 'No connection'); k.ready(true);
+  eq([k.down, k.mine, k.state], [false, false, 'free'], 'a new connection needs a new tap');
+  k.press(); k.switchMode();
+  eq([k.toggle, k.down, b.did.slice(-2)], [false, false, ['up', 'mute']], 'switching to hold cancels even a pending key request');
+  await b.yes();
+  eq([k.state, k.mine], ['free', false], 'neither a late answer nor its event restores the key');
+
   T('the words of the hotspot');
   const c = read(ROOT, 'src/remote.c'), can = (re) => [...new Set([...c.matchAll(re)].map((m) => m[1]))].sort();
   const busy = can(/return "(busy: \w+)"/g), owners = c.match(/OWNER\[\] = \{([^}]*)\}/)[1].match(/\w+/g);
