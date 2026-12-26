@@ -28,7 +28,7 @@ SmartSPOT can map up to ten links to keypad slots 0–9. SvxReflector and BrandM
 
 Open `/app/` on the unit to use a phone or a computer in place of a handheld. Sign in and press **Start** to hear the local radio and the network. Hold the talk button to transmit, or swipe across it to switch to **Toggle** and tap once to start and again to stop. Your voice goes to the selected link only, and not out on the hotspot’s radio; what the network says is still repeated there. You can select a link and talkgroup, use saved shortcuts on a card, and lock the link alone or both together. The hotspot stays on its channel. One person talks at a time, and a station on the radio always comes first.
 
-A browser gives a page its microphone, and lets you install it on a phone or a desktop, over HTTPS only. On a card, switch on [private HTTPS](image/README.md#over-your-own-tailnet-with-https-optional) first; over plain HTTP the page can listen but not talk. This page is newer than the 1.1.0 images and has not been tried on the air yet. Your own program can use the same socket. [Remote operator](docs/API.md#72-a-remote-operator-to-hear-and-to-talk)
+A browser gives a page its microphone, and lets you install it on a phone or a desktop, over HTTPS only. On a card, switch on [private HTTPS](image/README.md#over-your-own-tailnet-with-https-optional) first; over plain HTTP the page can listen but not talk. It is in the 1.2.0 images. The 1.0.0 and 1.1.0 images do not have it, and it has not been tried on the air yet. Your own program can use the same socket. [Remote operator](docs/API.md#72-a-remote-operator-to-hear-and-to-talk)
 
 ## Radio hardware and digital voice
 
@@ -36,7 +36,7 @@ The **RF.Guru Hotspot UHF 5th gen** is a **0.5 W** UHF unit with a TI TLV320AIC3
 
 By default, the hotspot sends a [short data frame under the voice](docs/SUBAUDIO.md) with its callsign, the mode, the talkgroup and the station that is heard. Set `enable = false` in `[subaudio]` to turn it off. PortaRF decoded a frame sent on the air on 2026-12-25. The published 1.0.0 images still default to off.
 
-It also listens for the [frame a station's radio can send about itself](docs/SUBAUDIO.md#a-stations-own-frame) and shows it on the dashboard: callsign, radio, power, and a position when the station sends one. Listening is on unless you set `input = false` in `[subaudio]`. It is newer than the 1.1.0 images. On 2026-12-26 the hotspot decoded frames PortaRF sent on the air.
+It also listens for the [frame a station's radio can send about itself](docs/SUBAUDIO.md#a-stations-own-frame) and shows it on the dashboard: callsign, radio, power, and a position when the station sends one. Listening is on unless you set `input = false` in `[subaudio]`. The 1.0.0 and 1.1.0 images do not listen. On 2026-12-26 the hotspot decoded frames PortaRF sent on the air.
 
 The WM8960 Audio HAT needs its out-of-tree DKMS driver. For a VHF board, set the receive and transmit frequencies for that band or remove the example’s UHF frequencies. On boards without band straps, also set `band = vhf`.
 
@@ -46,7 +46,7 @@ DMR, D-STAR and Fusion need a voice codec; the repository contains none. The def
 
 ## Build an SD card image
 
-[Choose one of five SmartSPOT 1.1.0 images](docs/GUIDE.md#which-image) by Raspberry Pi and sound card. The TI images are `pi4-ti` and `pi5-ti`. The WM8960 images are `pi4-wm8960`, `pi5-wm8960` and `zero2w-wm8960`. The commands below build the default `legacy` image for local use.
+[Choose one of five SmartSPOT 1.2.0 images](docs/GUIDE.md#which-image) by Raspberry Pi and sound card. The TI images are `pi4-ti` and `pi5-ti`. The WM8960 images are `pi4-wm8960`, `pi5-wm8960` and `zero2w-wm8960`. The commands below build the default `legacy` image for local use.
 
 The image creator in [`image/`](image/README.md) turns a pinned Raspberry Pi OS Lite (64-bit, Debian 13 “Trixie”) into a ready-to-write card with SmartSPOT built and installed. It needs no root: it runs inside a rootless `podman` container.
 
@@ -59,7 +59,7 @@ image/verify image/out/smartspot-<version>-rpi-arm64.img.xz
 
 Write the image to a card and boot the Pi from it; the software is already installed. On the local network, open the unit’s address on port 80. The setup page works before a callsign is set. Once the daemon is ready, the same address opens the Monitor. Sign in with the unit’s setup code to set the callsign, configure links and adjust the radio. For a screenless unit, the first boot writes `SMARTSPOT-ACCESS.txt` to the boot partition. Shut the unit down before removing the card to read it. [Card setup and discovery](image/README.md#finding-a-unit-that-has-no-screen)
 
-**Status.** This is the source of SmartSPOT 1.1.0. Whether an image switches on the HDMI console and the boot logo is in the [image README](image/README.md#building). A second radio for full duplex remains a design proposal. [Status and open hardware checks](docs/STATUS.md) · [Original architecture and implementation notes](docs/ARCHITECTURE.md)
+**Status.** This is the source of SmartSPOT 1.2.0. Whether an image switches on the HDMI console and the boot logo is in the [image README](image/README.md#building). A second radio for full duplex remains a design proposal. [Status and open hardware checks](docs/STATUS.md) · [Original architecture and implementation notes](docs/ARCHITECTURE.md)
 
 ## Build the daemon from source
 

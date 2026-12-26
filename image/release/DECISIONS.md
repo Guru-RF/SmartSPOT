@@ -1,4 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Decisions for version 1.2.0
+
+## release-decision
+
+On 2026-12-26 the owner ordered SmartSPOT 1.2.0 built and published from
+`v1.2.0`. A missing boot is not a halt for any of the five images. Testing
+on each board follows publication. This file does not claim that any 1.2.0
+image has been booted.
+
+What changed since 1.1.0:
+
+- A remote operator page at `/app/`. A phone or a computer hears the local radio and the network. While that person talks, the microphone goes to the selected link only and does not key the hotspot's radio. What comes from the network is still repeated on the radio. With nothing selected, a remote transmission goes nowhere. It has not been tried on the air.
+- Backup and restore of a unit's settings, on the System page of who is signed in.
+- An Update tab: a newer program, or newer system packages, without writing a new card. The 1.0.0 and 1.1.0 images do not have it.
+- The hotspot listens for a station's own sub-audio frame unless `[subaudio]` sets `input = false`. On 2026-12-26 it decoded frames PortaRF sent. The frame the hotspot sends is unchanged, and its flags stay `0000`.
+
 # Decisions for version 1.1.0
 
 ## release-decision and hardware-zero2w-wm8960

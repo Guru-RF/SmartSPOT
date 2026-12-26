@@ -13,7 +13,7 @@ behind them. A client needs these two files and nothing else.
 It is no way to tune the hotspot. The page sends no frequency and no channel width: the
 hotspot stays on the channel that its Radio tab has.
 
-It is newer than version 1.1.0 and in none of its images. It was tested offline only
+It is in the 1.2.0 images and in none of 1.0.0 or 1.1.0. It was tested offline only
 (`tests/radio/test_remote.c`, `image/tests/test_apppage.py`, `tests/web/app_test.js`
 and the two beside it, and `tests/remote/run` for all of it together with a pretended
 radio), and has not been tried on the air.

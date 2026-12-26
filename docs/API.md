@@ -3,7 +3,7 @@
 **Status: implemented**, in two places with different owners and sign-ins: the
 daemon's own control port (`src/control.c`, `[control] enabled`, default **off**)
 and, on the SD card image, the setup service on port 80 in front of it
-(`image/setup/`). This page describes SmartSPOT 1.0.0 ([`STATUS.md`](STATUS.md)).
+(`image/setup/`). This page describes SmartSPOT 1.2.0 ([`STATUS.md`](STATUS.md)).
 Read [Entry points](#entry-points) first.
 
 The daemon side is configured by the **`[control]`** section (`enabled`, `bind`,
@@ -11,8 +11,8 @@ The daemon side is configured by the **`[control]`** section (`enabled`, `bind`,
 `socket_path`/`tcp_compat`/`state_file` fields are still parsed for back-compat but
 are unused). This file is **events + control + config**, the receive-only meter and
 listening of §7.1, and the remote operator of §7.2, who hears the channel and talks
-over the same WebSocket. That last one is newer than version 1.1.0 and is in none
-of its images; its design is [`REMOTEPTT.md`](REMOTEPTT.md).
+over the same WebSocket. That last one is in the 1.2.0 images and in none of
+1.0.0 or 1.1.0; its design is [`REMOTEPTT.md`](REMOTEPTT.md).
 
 ---
 
@@ -445,7 +445,7 @@ the key when the channel is free. While they hold it, their microphone goes to t
 It does not key the hotspot's transmitter and is not sent to it, so nobody near the hotspot hears it, and no other operator
 does. With nothing selected (parked) nobody hears it at all. What comes from the network is still repeated on the radio. The
 page at `/app/` works this way, and any other program can: what it needs is in this file.
-*Newer than 1.1.0. Tested offline only (`tests/radio/test_remote.c`, `tests/remote/run`), not on the air yet.*
+*In the 1.2.0 images, and in none of 1.0.0 or 1.1.0. Tested offline only (`tests/radio/test_remote.c`, `tests/remote/run`), not on the air yet.*
 
 A session, one over and its end, as they go over the WebSocket (`→` from the client; `state`, `tx` and `over` events left out):
 

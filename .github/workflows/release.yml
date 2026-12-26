@@ -6,7 +6,7 @@
 # files (check-upload, eligible --for release), and published as they are. The check builds only the container
 # image/verify opens an image in (image/build.sh --builder).
 #
-#   gh workflow run release.yml --ref main -f version=1.1.0 -f run_id=<the run of images.yml>
+#   gh workflow run release.yml --ref main -f version=1.2.0 -f run_id=<the run of images.yml>
 #
 # Read-only rights, except the last job, which may write the release and does nothing else. No secret but the
 # run's own token, no credentials kept by the checkout, every action pinned by its commit. No workflow writes

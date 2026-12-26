@@ -2,7 +2,7 @@
 
 This text is installed in every image as
 `/usr/share/doc/smartspot/IMAGE-NOTICE.md`. The decisions that let an image
-of version 1.1.0 be uploaded at all are in
+of version 1.2.0 be uploaded at all are in
 `/opt/smartspot/image/release/DECISIONS.md` (2026-12-26). The owner ordered
 publication without a prior boot. Board testing follows publication.
 
@@ -25,7 +25,7 @@ image.
   `/opt/smartspot`. Its original code is GPL-3.0-or-later
   (`/opt/smartspot/LICENSE`, the owner's choice of December 2026); an image
   built from older source has no licence file there.
-  The notices of the code ported into it are below. Version 1.1.0 is
+  The notices of the code ported into it are below. Version 1.2.0 is
   released on the owner's decision of 2026-12-26
   (`image/release/DECISIONS.md`); a boot of that exact image was not
   required first.
@@ -49,7 +49,7 @@ image.
   Whoever hands this image out publishes the source packages for that list
   next to it. The build and `image/release/bundle` collect them, each at
   exactly its version, into the image's `….bundle/` (its `sources/` and
-  `check.txt`). For version 1.1.0 that bundle's volumes go on the GitHub
+  `check.txt`). For version 1.2.0 that bundle's volumes go on the GitHub
   Release next to the image, kept for as long as the image is offered and
   for at least three years (`image/release/DECISIONS.md`). Distribution
   archives do not keep old versions; the Release is the copy that is kept.
