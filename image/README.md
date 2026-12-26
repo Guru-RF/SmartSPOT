@@ -743,7 +743,7 @@ alike. No SSH and no tunnel is needed for everyday use.
   (idle, receiving, transmitting), the selected talkgroup and link, the links
   and whether they are up, who is talking, the S-meter, how loud the sound is
   (the audio meter: below), and the last things
-  that happened. With `[subaudio] input = true` in the configuration also what a station
+  that happened. Unless the configuration says `[subaudio] input = false`, also what a station
   on the radio says of itself while it talks: callsign, radio and power, and where it is when
   it sends that. There is nothing on it to click that does anything on the unit, and the
   unit takes no command from such a browser by any path: what it gets is

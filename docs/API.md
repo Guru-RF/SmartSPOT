@@ -279,7 +279,7 @@ has said who it is, and it lasts for one opening of the squelch.
 
 | field | |
 |---|---|
-| `decode` | such frames are read here: `[subaudio] input = true`, and a sample rate it can be done at |
+| `decode` | such frames are read here: `true` unless `[subaudio] input = false`, or the sample rate is one it cannot be done at |
 | `call` | the station's callsign, `""`: not known, and then all the others but `decode` and `total_frames` are empty or 0 |
 | `radio`, `type` | the name of its radio, `""` when the number has none here, and the number, 0: not said |
 | `firmware` | `"1.2.3"`, `""`: not said |

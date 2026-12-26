@@ -139,7 +139,7 @@ void config_defaults(config_t *cfg)
     /* [subaudio]: send a data frame under the voice by default */
     cfg->subaudio.enable       = true;
     cfg->subaudio.level_db     = -30.0f;
-    cfg->subaudio.input        = false;     /* and do not listen for a station's own */
+    cfg->subaudio.input        = true;      /* and listen for a station's own */
 
     /* [dtmf] */
     cfg->dtmf.enabled        = true;

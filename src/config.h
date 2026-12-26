@@ -392,9 +392,10 @@ typedef struct {
  *            one-second pause. The voice loses what it has below 340 Hz then. With enable = false no frame is sent.
  * level_db   how loud the data is made, dBFS of its RMS (-45..-20; -30 as it comes): 11 dB under a CTCSS tone at
  *            its own default. Its peak, 8 dB above that, is taken off the speech ceiling like the tone's.
- * input      Off by default. On: what a station says of itself under its voice (callsign, radio, firmware, power, and
+ * input      On by default. What a station says of itself under its voice (callsign, radio, firmware, power, and
  *            where it is when it says so) is read on the first radio's receiver, shown on the dashboard for as long as
- *            the squelch stays open, and taken off what goes on from there. That voice loses what it has below 340 Hz. */
+ *            the squelch stays open, and taken off what goes on from there. That voice loses what it has below 340 Hz.
+ *            With input = false nothing listens for it, and what goes on is not touched. */
 #define CFG_SUBAUDIO        1
 #define CFG_SUBAUDIO_INPUT  1
 typedef struct {

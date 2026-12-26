@@ -225,8 +225,11 @@ int snd_ctl_elem_tlv_read(snd_ctl_t *c, const snd_ctl_elem_id_t *id, unsigned in
 /* ---- rig ---- */
 void rig_defaults(config_t *c)
 {
-#ifdef CFG_SUBAUDIO
-	/* Only the sub-audio test needs the data frame and the voice high-pass. */
+	/* Both are on as the program comes. Only the sub-audio tests need a data frame, sent or read, and the high-pass that
+	 * the voice gets with each of the two. */
+#if defined CFG_SUBAUDIO_INPUT
+	rig_load(c, "[subaudio]\nenable = false\ninput = false\n");
+#elif defined CFG_SUBAUDIO
 	rig_load(c, "[subaudio]\nenable = false\n");
 #else
 	rig_load(c, "");

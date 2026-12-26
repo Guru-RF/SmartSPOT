@@ -1,8 +1,8 @@
 /* test_station.c — a station's own data frame on the receiver ([subaudio] input in config.h, subaudio.h, audio_station()
  * in audio.h, docs/SUBAUDIO.md): what a station's radio sends under its voice is read, and nothing else is taken for it;
  * it counts while the squelch is open and lasts for that one opening; the status on the control port says it; and it is
- * not in the sound that goes on. With input off nothing of this is there, and what the hotspot itself sends is the same
- * either way.
+ * not in the sound that goes on. All of that is so unless the configuration says input = false: then nothing of it is
+ * there. What the hotspot itself sends is the same either way.
  *
  * The program does not send such a frame. The transmitter here was written from the documents, docs/SUBAUDIO.md for the
  * signal and TailChaser's docs/SUBAUDIO-INPUT.md for the frame, and is first held to the seven frames of that second one,
@@ -541,6 +541,7 @@ static audio_station_t now(void)
 }
 #define SAYS(text, want) do { const char *t_ = (text); T_CHECK_MSG(!strcmp(t_, want), "%s, not %s", t_, want); } while (0)
 #define INPUT  "[subaudio]\nenable = false\ninput = true\n"
+#define OFF    "[subaudio]\nenable = false\ninput = false\n"
 #define NOBODY "{\"decode\":true,\"call\":\"\",\"radio\":\"\",\"type\":0,\"firmware\":\"\",\"power_w\":0,\"frames\":0,\"level_db\":0.0,\"total_frames\":"
 
 /* An over of a station: a voice, and these frames under it from 300 ms on, a second between them. */
@@ -552,6 +553,32 @@ static void station(const frame_t *f, int n, double db)
 	talk(over, (long)(sizeof over / sizeof over[0]));
 	for (int i = 0; i < n; i++) at += tx_sound(&f[i], db, RATE, over + at) + (i + 1 < n ? RATE : 0);
 	n_over = (at + 200 + PERIOD) / PERIOD * PERIOD;                 /* and the operator lets go: the receiver's 25 ms are not over */
+}
+
+/* Nobody wrote `input` in the configuration: the hotspot listens, and says who it hears. */
+static void as_it_comes(void)
+{
+	static const struct { const char *what, *conf; } AS[] = {
+		{ "a configuration without [subaudio]: a station is read, and the status has it", "" },
+		{ "... with a [subaudio] that does not say input: the same", "[subaudio]\nenable = true\nlevel_db = -30\n" },
+		{ "... and when the hotspot sends nothing of itself", "[subaudio]\nenable = false\n" },
+	};
+	frame_t f = doc(0);
+	station(&f, 1, -30);
+	for (int k = 0; k < (int)(sizeof AS / sizeof AS[0]); k++) {
+		T_CASE(AS[k].what);
+		t_log_reset();
+		start(AS[k].conf, true);
+		T_EQ(t_log_count("listening for a station"), 1);
+		SAYS(asked(), NOBODY "0}");
+		rig_squelch(&R, true);
+		play(over, n_over);
+		SAYS(told(), "{\"decode\":true,\"call\":\"ON4XXX\",\"radio\":\"PortaRF\",\"type\":1,\"firmware\":\"1.2.3\",\"power_w\":5,"
+		             "\"frames\":1,\"level_db\":-30.0,\"total_frames\":1}");
+		rig_squelch(&R, false);
+		quiet(300);
+		stop();
+	}
 }
 
 static void it_is_known(void)
@@ -750,21 +777,25 @@ static void where_it_stops(void)
 	static int16_t was[RATE * 60];
 	long n_was;
 
-	T_CASE("input is off as it comes, and apart from enable");
+	T_CASE("input is on as it comes, in the example too, and apart from enable; input = false turns it off");
 	config_t *c = malloc(sizeof *c);
 	config_defaults(c);
-	T_CHECK(!c->subaudio.input && c->subaudio.enable);
+	T_CHECK(c->subaudio.input && c->subaudio.enable);
+	T_EQ(config_load(c, "../../config/smartspotd.conf.example"), 0);
+	T_CHECK(c->subaudio.input && c->subaudio.enable && c->subaudio.level_db == -30.0f);
 	rig_load(c, "[subaudio]\ninput = on\n");
 	T_CHECK(c->subaudio.input && c->subaudio.enable && c->subaudio.level_db == -30.0f);
 	rig_load(c, "[subaudio]\nenable = off\n");
-	T_CHECK(!c->subaudio.input && !c->subaudio.enable);
+	T_CHECK(c->subaudio.input && !c->subaudio.enable);
+	rig_load(c, "[subaudio]\ninput = false\n");
+	T_CHECK(!c->subaudio.input && c->subaudio.enable && c->subaudio.level_db == -30.0f);
 	free(c);
 	T_CHECK(refused("[subaudio]\ninput = maybe\n") && refused("[subaudio]\ninput =\n") && !refused("[subaudio]\ninput = true\n"));
 
-	T_CASE("off: the receiver is idle whatever a station says, and what goes on is bit for bit what came in");
+	T_CASE("input = false: the receiver is idle whatever a station says, no station is told, and what goes on is bit for bit what came in");
 	station(&f, 1, -30);
 	t_log_reset();
-	start("[subaudio]\nenable = false\n" NO_DIGITS, false);
+	start(OFF NO_DIGITS, false);
 	states = 0;
 	rig_squelch(&R, true);
 	play(over, n_over);
@@ -852,7 +883,7 @@ static void what_it_sends(void)
 	frame_t f[2] = { doc(0), doc(4) };
 	station(f, 2, -30);
 	T_CASE("what the hotspot sends of itself is bit for bit the same with input on, after a station was heard: no name, no flag");
-	on_the_air("[subaudio]\nenable = true\n");
+	on_the_air("[subaudio]\nenable = true\ninput = false\n");
 	long n = n_dac;
 	memcpy(was, dac, sizeof was);
 	T_CHECK_MSG(fabs(data_db(dac, n) + 30) < 1, "its own frame is there at %.1f dBFS", data_db(dac, n));
@@ -905,6 +936,7 @@ int main(void)
 	the_frames();
 	what_is_taken();
 	on_a_channel();
+	as_it_comes();
 	it_is_known();
 	when_it_counts();
 	where_it_stops();
