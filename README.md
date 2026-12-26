@@ -36,7 +36,7 @@ The **RF.Guru Hotspot UHF 5th gen** is a **0.5 W** UHF unit with a TI TLV320AIC3
 
 By default, the hotspot sends a [short data frame under the voice](docs/SUBAUDIO.md) with its callsign, the mode, the talkgroup and the station that is heard. Set `enable = false` in `[subaudio]` to turn it off. PortaRF decoded a frame sent on the air on 2026-12-25. The published 1.0.0 images still default to off.
 
-It also listens for the [frame a station's radio can send about itself](docs/SUBAUDIO.md#a-stations-own-frame) and shows it on the dashboard: callsign, radio, power, and a position when the station sends one. Listening is on unless you set `input = false` in `[subaudio]`. It is newer than the 1.1.0 images and has not been tried on the air yet.
+It also listens for the [frame a station's radio can send about itself](docs/SUBAUDIO.md#a-stations-own-frame) and shows it on the dashboard: callsign, radio, power, and a position when the station sends one. Listening is on unless you set `input = false` in `[subaudio]`. It is newer than the 1.1.0 images. On 2026-12-26 the hotspot decoded frames PortaRF sent on the air.
 
 The WM8960 Audio HAT needs its out-of-tree DKMS driver. For a VHF board, set the receive and transmit frequencies for that band or remove the example’s UHF frequencies. On boards without band straps, also set `band = vhf`.
 

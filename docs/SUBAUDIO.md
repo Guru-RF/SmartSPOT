@@ -13,8 +13,8 @@ signal: [A station's own frame](#a-stations-own-frame).
 
 **Status.** PortaRF decoded a frame sent on the air on 2026-12-25. The hotspot sends
 the frame by default unless `[subaudio] enable = false`. It reads a station's own frame by
-default unless `[subaudio] input = false`. That was shown in software only: none was
-received from the air. Run the software tests with `make -C tests/radio test`. See
+default unless `[subaudio] input = false`. On 2026-12-26 the hotspot decoded
+frames PortaRF sent on the air. Run the software tests with `make -C tests/radio test`. See
 [What is not known](#what-is-not-known) for open checks.
 
 ## In short
@@ -485,9 +485,9 @@ AllStar 6. With no link selected the mode is 0.
   tried. Handheld tone squelch still needs checking.
 - **DCS.** Not looked at. This product sends none.
 - **How it sounds.** See above.
-- **A station's frame off the air.** None was received. What the module's own high-pass
-  leaves of it was not measured: it is bypassed while software CTCSS is in use, and else as
-  `filter_highpass` says. What the receiver takes of the processor of a Raspberry Pi was
-  not measured either.
+- **A station's frame off the air.** On 2026-12-26 the hotspot decoded frames PortaRF sent
+  on the air. What the module's own high-pass leaves of it was not measured: it is bypassed
+  while software CTCSS is in use, and else as `filter_highpass` says. What the receiver
+  takes of the processor of a Raspberry Pi was not measured either.
 - **The licence to send it.** Whether data under voice is allowed on a given frequency is
   the operator's to check.

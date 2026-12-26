@@ -110,7 +110,7 @@ every frame.
 The source also has the other direction, which is not in the 1.1.0 images: a
 station's radio can send a frame about itself while it talks to the hotspot, and
 the dashboard shows who is talking. It is on unless you set `input = false` in
-`[subaudio]`, and was tested in software only
+`[subaudio]`. On 2026-12-26 the hotspot decoded frames PortaRF sent on the air
 ([SUBAUDIO.md](SUBAUDIO.md#a-stations-own-frame)).
 
 ## For maintainers: publishing a release
