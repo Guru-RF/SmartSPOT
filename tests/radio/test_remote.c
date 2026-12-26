@@ -1,6 +1,7 @@
 /* test_remote.c — somebody at a phone or a computer in the place of the radio (remote.c), over the control port as it is
- * (control.c), on rig.c: who may have the key and who may not, one talker at a time, where what an operator says goes, what
- * the operators hear and that nobody hears themselves, and what takes the key away again.
+ * (control.c), on rig.c: who may have the key and who may not, one talker at a time, that what an operator says goes to the
+ * link and never to the transmitter, which still sends what a link says, what the operators hear and that nobody hears
+ * themselves, and what takes the key away again.
  *
  * Every sound is made here, at a pitch of its own:
  *   A  2700 Hz   one operator            B  1600 Hz   another one
@@ -61,6 +62,7 @@ static app_t *const ALL[] = { &a, &b, &c, &d, &e };
 static control_t *ctl;
 static int16_t dac[RATE * 40];      /* what went to the transmitter */
 static int     n_dac;
+static int     queued;              /* the most frames that waited for the transmitter at once */
 
 static void heard_rf(const int16_t *lr, int frames)
 {
@@ -160,6 +162,8 @@ static void step(const int16_t *rf)
 		control_on_client_readable(ctl, fds[j]);
 		if (want[j]) control_on_client_writable(ctl, fds[j]);
 	}
+	int waits = radio_tx_pending(R.mgr, 0);            /* what is given to a transmitter that is off waits there for ever */
+	if (waits > queued) queued = waits;
 	turn(rf);
 	control_tick(ctl, rig_now);
 	for (int i = 0; i < APPS; i++) {
@@ -175,6 +179,7 @@ static void step(const int16_t *rf)
 }
 static void run(int ms) { for (int t = 0; t < ms; t += 20) step(NULL); }
 static void to_control(const uint8_t *opus, int len) { control_on_radio_rx(ctl, opus, len); }
+static bool held(void) { return control_remote_keyed(ctl); }       /* an operator has the key */
 
 /* the last answer to this */
 static const char *say(app_t *w, const char *json)
@@ -255,7 +260,12 @@ static void speak_as(app_t *w, int session, double hz)
 /* ... for so long, while the radio gives nothing (or silence with a carrier) */
 static void speak(app_t *w, double hz, int ms) { for (int t = 0; t < ms; t += 20) { speak_as(w, w->session, hz); step(NULL); } }
 
-static void clear(void) { rig_clear(); n_dac = 0; for (int i = 0; i < APPS; i++) forget(ALL[i]); }
+static void clear(void) { rig_clear(); n_dac = queued = 0; for (int i = 0; i < APPS; i++) forget(ALL[i]); }
+/* how many frames of sound it was given, whoever's */
+static int given(const app_t *w) { int n = 0; for (int i = 0; i < 8; i++) n += w->frames[i]; return n; }
+/* since clear() the transmitter was not keyed, was given nothing, and gave nothing */
+#define OFF_AIR() T_CHECK_MSG(!out.keyed && !out.keyings && !queued && !out.tx_samples, "keyed %d times, %d frames waited for it, %d samples went out", \
+                              out.keyings, queued, out.tx_samples)
 
 /* a second of a link's sound */
 static void link_talks(int link, double hz, int ms)
@@ -291,12 +301,14 @@ static void port_up(void)
 	control_set_radio(ctl, R.mgr);
 	radioctl_set_control(C, ctl);
 	rig_on_rx = to_control;
+	rig_remote = held;
 	rig_heard = heard_rf;
 	clear();
 }
 static void port_down(void)
 {
 	rig_on_rx = NULL;
+	rig_remote = NULL;
 	rig_heard = NULL;
 	radioctl_set_control(C, NULL);
 	control_free(ctl);
@@ -310,10 +322,10 @@ static void port_down(void)
 static void start(void) { card(WM, 3); up(CODEC_WM8960, true); port_up(); }
 static void stop(void)  { port_down(); down(); }
 static bool idle(void)  { return engine_state(R.eng) == ENG_IDLE && !out.keyed && !engine_cos_open(R.eng); }
-/* the key is nobody's now, and the transmitter is off after its tail (100 ms) */
+/* the key is nobody's now, and nothing goes out for that */
 static bool let_go(void)
 {
-	bool key = control_remote_keyed(ctl);
+	bool key = held();
 	run(140);
 	return !key && !out.keyed;
 }
@@ -353,7 +365,7 @@ static void who_may(void)
 	T_CHECK_MSG(ms_of(out.net, out.n_net, A_HZ) == 0 && ms_of(out.net, out.n_net, B_HZ) >= 360, "%d ms of A, %d of B", ms_of(out.net, out.n_net, A_HZ), ms_of(out.net, out.n_net, B_HZ));
 	T_CASE("nor lets it go for them");
 	REFUSED(&a, UNKEY, "not allowed: sign in");
-	T_CHECK(engine_cos_open(R.eng) && out.keyed);
+	T_CHECK(engine_cos_open(R.eng) && held());
 	YES(&b, UNKEY);
 	run(1500);
 	T_CHECK(idle());
@@ -402,7 +414,7 @@ static void who_may(void)
 	REFUSED(&a, TICKET(ID2), "not allowed: sign in");
 	YES(&a, TICKET(ID));
 	YES(&a, KEY);
-	T_CHECK(out.keyed);
+	T_CHECK(held());
 	YES(&a, UNKEY);
 	run(500);
 	app_open(&b);
@@ -443,7 +455,7 @@ static void one_over(void)
 	start();
 	app_in(&a);
 	app_in(&b);
-	T_CASE("a key goes to the link and to the radio, as a local over does");
+	T_CASE("what an operator says goes to the link, as a local over does");
 	clear();
 	int before = a.ptts;
 	YES(&a, KEY);
@@ -451,34 +463,36 @@ static void one_over(void)
 	T_EQ(a.ptts, before + 1);
 	TOLD(&a, true, "remote", NULL);
 	TOLD(&b, false, "remote", NULL);
-	T_CHECK(out.keyed && engine_cos_open(R.eng) && engine_state(R.eng) == ENG_RX);
-	T_CHECK(control_remote_keyed(ctl));
+	T_CHECK(engine_cos_open(R.eng) && engine_state(R.eng) == ENG_RX);
+	T_CHECK(held());
 	speak(&a, A_HZ, 2000);
 	YES(&a, UNKEY);
 	T_CHECK_MSG(strstr(a.reply, "{\"id\":\"3\",\"ok\":true,\"result\":{}}"), "%s", a.reply);
-	T_CHECK(out.keyed);                                /* the end of it is still on its way out */
-	TOLD(&a, true, "remote", NULL);
-	run(500);
-	T_CHECK(!out.keyed && idle() && !control_remote_keyed(ctl));
+	T_CHECK(idle() && !held());                        /* nothing of it is on its way anywhere: the channel is free at once */
 	TOLD(&a, false, "none", NULL);
 	TOLD(&b, false, "none", NULL);
 	run(1500);
-	T_EQ(out.keyings, 1);
 	T_EQ(out.sent, 100); T_EQ(out.links, 1); T_EQ(out.stops, 1);
-	int net = ms_of(out.net, out.n_net, A_HZ), rf = ms_of(dac, n_dac, A_HZ);
+	int net = ms_of(out.net, out.n_net, A_HZ);
 	T_CHECK_MSG(net >= 1960, "%d ms of 2000 to the link", net);
-	T_CHECK_MSG(rf >= 1940 && rf <= 2100, "%d ms of 2000 to the transmitter", rf);
 	T_CHECK_MSG(at_hz(out.net + RATE / 2, RATE, A_HZ) > -22, "%.1f dBFS to the link", at_hz(out.net + RATE / 2, RATE, A_HZ));
+	T_CASE("... and nowhere else: it does not key the radio, and nothing of it is queued to be transmitted");
+	OFF_AIR();
+	T_CASE("nobody hears it from here: not who talks, then or after, and not another operator");
+	T_EQ(given(&a), 0); T_EQ(given(&b), 0);
+	T_EQ(a.odd, 0); T_EQ(b.odd, 0);
 
-	T_CASE("who talks does not hear it, not then and not after");
-	for (int i = 0; i < 8; i++) T_EQ(a.frames[i], 0);
-	T_EQ(a.odd, 0);
-	T_CASE("... and the other one does, as an operator's");
-	int hears = ms_of(b.pcm, b.n_pcm, A_HZ);
-	T_CHECK_MSG(hears >= 1940 && hears <= 2100, "%d ms", hears);
-	T_EQ(b.frames[REMOTE_REMOTE], b.n_pcm / PERIOD); T_EQ(b.odd, 0);
+	T_CASE("what a link says does key the radio, and goes out on it as it did");
+	clear();
+	link_talks(0, L_HZ, 2000);
+	run(1500);
+	T_EQ(out.keyings, 1);
+	T_CHECK_MSG(queued > 0, "nothing was queued for the transmitter");
+	int rf = ms_of(dac, n_dac, L_HZ);
+	T_CHECK_MSG(rf >= 1940, "%d ms of 2000 to the transmitter", rf);
+	T_EQ(out.sent, 0); T_CHECK(idle());
 
-	T_CASE("over after over, each its own: nothing of the one before in it");
+	T_CASE("over after over, each its own, and the link has them all");
 	clear();
 	for (int k = 0; k < 6; k++) {
 		app_t *w = k & 1 ? &b : &a;
@@ -488,20 +502,27 @@ static void one_over(void)
 		run(k == 3 ? 1500 : 460);
 	}
 	run(1500);
-	T_EQ(out.sent, 6 * 20); T_EQ(out.keyings, 6); T_CHECK(idle());
-	T_CHECK_MSG(abs(ms_of(a.pcm, a.n_pcm, B_HZ) - 1200) <= 120 && ms_of(a.pcm, a.n_pcm, A_HZ) == 0, "A hears %d ms of B, %d of A", ms_of(a.pcm, a.n_pcm, B_HZ), ms_of(a.pcm, a.n_pcm, A_HZ));
-	T_CHECK_MSG(abs(ms_of(b.pcm, b.n_pcm, A_HZ) - 1200) <= 120 && ms_of(b.pcm, b.n_pcm, B_HZ) == 0, "B hears %d ms of A, %d of B", ms_of(b.pcm, b.n_pcm, A_HZ), ms_of(b.pcm, b.n_pcm, B_HZ));
+	T_EQ(out.sent, 6 * 20); OFF_AIR(); T_CHECK(idle());
+	int of_a = ms_of(out.net, out.n_net, A_HZ), of_b = ms_of(out.net, out.n_net, B_HZ);
+	T_CHECK_MSG(abs(of_a - 1200) <= 120 && abs(of_b - 1200) <= 120, "%d ms of A, %d of B", of_a, of_b);
+	T_EQ(given(&a) + given(&b), 0);
 
-	T_CASE("down again before the end was out: the same over goes on");
+	T_CASE("down again before the hotspot has looked: the same over goes on");
 	clear();
 	YES(&a, KEY);
 	speak(&a, A_HZ, 400);
+	before = a.ptts;
+	put(&a, 1, UNKEY, strlen(UNKEY));
+	YES(&a, KEY);
+	T_EQ(a.ptts, before); T_CHECK(held());
+	T_CASE("... and after that it is the next one, which goes on for the link, as a second local over does");
 	YES(&a, UNKEY);
+	TOLD(&a, false, "none", NULL);
 	YES(&a, KEY);
 	speak(&a, A_HZ, 400);
 	YES(&a, UNKEY);
 	run(2000);
-	T_EQ(out.keyings, 1); T_EQ(out.sent, 40); T_EQ(out.stops, 1);
+	OFF_AIR(); T_EQ(out.sent, 40); T_EQ(out.stops, 1);
 	T_CHECK(idle());
 
 	T_CASE("a key that is up already is let go of all the same");
@@ -515,25 +536,24 @@ static void one_over(void)
 	T_EQ(out.stops, 0);
 	T_CHECK(idle());
 
-	T_CASE("without a link it still goes to the radio");
+	T_CASE("without a link it goes nowhere");
 	rig_away = true;
 	clear();
 	YES(&a, KEY);
 	speak(&a, A_HZ, 600);
 	YES(&a, UNKEY);
 	run(1500);
-	T_EQ(out.sent, 0);
-	T_CHECK_MSG(ms_of(dac, n_dac, A_HZ) >= 560, "%d ms", ms_of(dac, n_dac, A_HZ));
+	T_EQ(out.sent, 0); OFF_AIR();
 	rig_away = false;
 
 	T_CASE("one who does not want to hear is given nothing, and talks");
 	YES(&b, "{\"id\":\"1\",\"cmd\":\"remote\",\"on\":true,\"hear\":false}");
 	clear();
-	YES(&a, KEY); speak(&a, A_HZ, 400); YES(&a, UNKEY); run(1000);
-	for (int i = 0; i < 8; i++) T_EQ(b.frames[i], 0);
+	link_talks(0, L_HZ, 400); run(1000);
+	T_EQ(given(&b), 0);
+	T_CHECK_MSG(ms_of(a.pcm, a.n_pcm, L_HZ) >= 360, "%d ms", ms_of(a.pcm, a.n_pcm, L_HZ));
 	YES(&b, KEY); speak(&b, B_HZ, 400); YES(&b, UNKEY); run(1000);
-	T_EQ(out.sent, 40);
-	T_CHECK_MSG(ms_of(a.pcm, a.n_pcm, B_HZ) >= 360, "%d ms", ms_of(a.pcm, a.n_pcm, B_HZ));
+	T_EQ(out.sent, 20);
 	stop();
 }
 
@@ -553,19 +573,17 @@ static void one_talker(void)
 	TOLD(&a, true, "remote", NULL); TOLD(&b, false, "remote", NULL);
 	T_CASE("... and lets go of nothing of the first one's");
 	YES(&b, UNKEY);
-	T_CHECK(out.keyed);
+	T_CHECK(held());
 	speak(&a, A_HZ, 100);
-	T_CASE("... nor before the end of what the first one said is out");
+	T_EQ(out.sent, 35);
+	T_CASE("... and has it as soon as that one lets go");
 	YES(&a, UNKEY);
-	REFUSED(&b, KEY, "busy: remote");
-	run(600);
-	T_CASE("... and then has it");
 	YES(&b, KEY);
 	TOLD(&b, true, "remote", NULL); TOLD(&a, false, "remote", NULL);
 	REFUSED(&a, KEY, "busy: remote");
 	T_CASE("the one with the key goes away: it is free at once");
 	speak(&b, B_HZ, 200);
-	T_CHECK(out.keyed);
+	T_CHECK(held());
 	app_close(&b);
 	TOLD(&a, false, "none", NULL);
 	T_CHECK(!engine_cos_open(R.eng) && let_go());
@@ -614,7 +632,7 @@ static void one_talker(void)
 	clear();
 	YES(&a, KEY);
 	for (int t = 0; t < 600; t += 20) { speak_as(&a, a.session, A_HZ); link_talks(0, L_HZ, 20); }
-	T_CHECK_MSG(ms_of(dac, n_dac, L_HZ) == 0 && ms_of(b.pcm, b.n_pcm, L_HZ) == 0, "%d ms of the link went out", ms_of(dac, n_dac, L_HZ));
+	OFF_AIR(); T_EQ(given(&b), 0);
 	T_EQ(out.sent, 30);
 	YES(&a, UNKEY);
 	run(500);
@@ -639,10 +657,10 @@ static void one_talker(void)
 	YES(&a, KEY);
 	announce(400);
 	speak(&a, A_HZ, 600);
-	T_CHECK_MSG(ms_of(dac, n_dac, U_HZ) == 0, "%d ms", ms_of(dac, n_dac, U_HZ));
+	OFF_AIR();
 	YES(&a, UNKEY);
 	run(2000);
-	T_CHECK_MSG(ms_of(dac, n_dac, U_HZ) >= 360 && ms_of(dac, n_dac, A_HZ) >= 540, "%d ms of it, %d of A", ms_of(dac, n_dac, U_HZ), ms_of(dac, n_dac, A_HZ));
+	T_CHECK_MSG(ms_of(dac, n_dac, U_HZ) >= 360 && ms_of(dac, n_dac, A_HZ) == 0, "%d ms of it, %d of A", ms_of(dac, n_dac, U_HZ), ms_of(dac, n_dac, A_HZ));
 	T_CHECK_MSG(ms_of(a.pcm, a.n_pcm, U_HZ) >= 360 && ms_of(a.pcm, a.n_pcm, A_HZ) == 0, "A hears %d ms of it, %d of A", ms_of(a.pcm, a.n_pcm, U_HZ), ms_of(a.pcm, a.n_pcm, A_HZ));
 	T_CHECK(idle());
 
@@ -679,6 +697,14 @@ static void a_beep(void)
 	link_talks(0, L_HZ, 1500);
 	run(1500);
 	T_CHECK_MSG(a.frames[REMOTE_NET] >= 72 && a.frames[0] >= 6 && a.frames[0] <= 12, "%d of the link's, %d of the hotspot's own", a.frames[REMOTE_NET], a.frames[0]);
+	T_CHECK(idle());
+	T_CASE("an operator's over has none after it: the radio is not keyed for that either");
+	clear();
+	YES(&a, KEY);
+	speak(&a, A_HZ, 1500);
+	YES(&a, UNKEY);
+	run(1500);
+	T_EQ(out.sent, 75); OFF_AIR(); T_EQ(given(&a), 0);
 	T_CHECK(idle());
 	stop();
 	rig_audio_conf = "";
@@ -718,14 +744,13 @@ static void radio_first(void)
 	step(rf);
 	TOLD(&a, false, "rf", "rf");
 	TOLD(&b, false, "rf", NULL);
-	T_CHECK(engine_cos_open(R.eng) && engine_state(R.eng) == ENG_RX && !control_remote_keyed(ctl));
+	T_CHECK(engine_cos_open(R.eng) && engine_state(R.eng) == ENG_RX && !held());
 	T_CHECK(out.sent <= 1);
-	T_EQ(b.frames[0], 0);                              /* the end of A is A's */
+	T_EQ(given(&b), 0);
 	clear();
 	for (int i = PERIOD; i + PERIOD <= (int)(sizeof rf / sizeof rf[0]); i += PERIOD) {
 		speak_as(&a, a.session, A_HZ);
 		step(rf + i);
-		if (i > 8 * PERIOD) T_CHECK(!out.keyed);
 	}
 	REFUSED(&a, KEY, "busy: rf");
 	rig_squelch(&R, false);
@@ -734,8 +759,8 @@ static void radio_first(void)
 	            ms_of(out.net, out.n_net, R_HZ), ms_of(out.net, out.n_net, A_HZ));
 	T_CHECK_MSG(ms_of(a.pcm, a.n_pcm, R_HZ) >= 1400 && ms_of(a.pcm, a.n_pcm, A_HZ) == 0, "A hears %d ms of the radio, %d of A",
 	            ms_of(a.pcm, a.n_pcm, R_HZ), ms_of(a.pcm, a.n_pcm, A_HZ));
-	T_EQ(b.frames[0], 0);
-	T_EQ(out.keyings, 0);
+	T_EQ(b.frames[REMOTE_RF], given(&b));
+	OFF_AIR();
 	T_CHECK(idle());
 
 	T_CASE("... for a moment, open and closed before anybody looked");
@@ -747,6 +772,23 @@ static void radio_first(void)
 	TOLD(&a, false, "none", "rf");
 	T_CHECK(!engine_cos_open(R.eng) && let_go());
 	run(1000);
+	T_CHECK(idle());
+
+	T_CASE("... and a link talks before anybody looked: its carrier stays up when the key is taken away");
+	clear();
+	YES(&a, KEY);
+	speak(&a, A_HZ, 200);
+	rig_squelch(&R, true);
+	rig_squelch(&R, false);
+	T_CHECK(held() && !engine_cos_open(R.eng));
+	link_talks(0, L_HZ, 20);
+	T_CHECK(!held() && out.keyed && engine_state(R.eng) == ENG_TX);
+	TOLD(&a, false, "net", "rf");
+	link_talks(0, L_HZ, 580);
+	T_CHECK(out.keyed);
+	run(1500);
+	T_EQ(out.keyings, 1);
+	T_CHECK_MSG(ms_of(dac, n_dac, L_HZ) >= 540 && ms_of(dac, n_dac, A_HZ) == 0, "%d ms of the link went out, %d of A", ms_of(dac, n_dac, L_HZ), ms_of(dac, n_dac, A_HZ));
 	T_CHECK(idle());
 
 	T_CASE("... and the hotspot had something to say: that is not cut off");
@@ -765,23 +807,61 @@ static void radio_first(void)
 	rig_squelch(&R, true);
 	for (int i = 0; i + PERIOD <= (int)(sizeof rf / sizeof rf[0]); i += PERIOD) step(rf + i);
 	rig_squelch(&R, false);
+	int radios = out.sent;
 	YES(&a, KEY);
-	speak(&a, A_HZ, 600);
+	for (int i = 0; i < 30; i++) { speak_as(&a, a.session, A_HZ); step(rf + 3 * RATE); }       /* (the receiver is not muted: nothing is transmitted) */
 	YES(&a, UNKEY);
+	T_EQ(out.sent - radios, 30);
 	run(2000);
 	T_CHECK_MSG(ms_of(out.net, out.n_net, A_HZ) >= 560, "%d ms of A", ms_of(out.net, out.n_net, A_HZ));
 	T_EQ(out.stops, 1);                                /* for the link it goes on, as with a second local over */
 	T_CHECK_MSG(ms_of(a.pcm, a.n_pcm, A_HZ) == 0, "%d ms", ms_of(a.pcm, a.n_pcm, A_HZ));
 	T_CASE("... and a local over right after an operator's is all there");
 	clear();
-	YES(&a, KEY); speak(&a, A_HZ, 400); YES(&a, UNKEY); run(400);
-	T_CHECK(!out.keyed);
-	run(120);
+	YES(&a, KEY); speak(&a, A_HZ, 400); YES(&a, UNKEY);
+	OFF_AIR();
 	rig_squelch(&R, true);
 	for (int i = 0; i + PERIOD <= (int)(sizeof rf / sizeof rf[0]); i += PERIOD) step(rf + i);
 	rig_squelch(&R, false);
 	run(1500);
 	T_CHECK_MSG(ms_of(out.net, out.n_net, R_HZ) >= 1500, "%d ms of the radio", ms_of(out.net, out.n_net, R_HZ));
+	stop();
+}
+
+/* ---- a receiver that is always coded ([radio] rx_gate), without the voice gate: only the transmitter would mute it ---- */
+static void not_the_receivers(void)
+{
+	static int16_t noise[RATE], digit[RATE];
+	card(WM, 3);
+	rig_defaults(&R.cfg);
+	R.gate = false;
+	R.cfg.radios[0].rx_gate = RX_GATE_CONTINUOUS;
+	rig_start(&R, sw, dev);
+	C = radioctl_new(path, &R.cfg, R.mgr, R.eng, "hw:0", CODEC_WM8960);
+	rig_idle(&R, 400);
+	port_up();
+	app_in(&a);
+	sig_tone(noise, RATE, R_HZ, -20);
+	T_CASE("what the receiver gives while an operator talks is not of that over, the second time neither");
+	for (int k = 0; k < 4; k++) {
+		clear();
+		YES(&a, KEY);
+		for (int i = 0; i < 50; i++) { speak_as(&a, a.session, A_HZ); step(noise + i * PERIOD); }
+		T_CHECK_MSG(out.coded >= 50 && out.sent == 50, "%d of the receiver, %d to the link", out.coded, out.sent);
+		T_CHECK_MSG(ms_of(out.net, out.n_net, A_HZ) >= 960, "%d ms of A", ms_of(out.net, out.n_net, A_HZ));
+		YES(&a, UNKEY);
+		run(1500);
+	}
+	T_CASE("nor is a digit in it the beginning of a command, which would hold the over back");
+	sig_dtmf(digit, RATE / 5, '#', -20);
+	clear();
+	YES(&a, KEY);
+	for (int i = 0; i < 50; i++) { speak_as(&a, a.session, A_HZ); step(digit + i * PERIOD); }
+	T_CHECK_MSG(!strcmp(out.digits, "#"), "the receiver had \"%s\"", out.digits);
+	T_EQ(out.sent, 50);
+	YES(&a, UNKEY);
+	run(1500);
+	OFF_AIR();
 	stop();
 }
 
@@ -796,26 +876,26 @@ static void no_key_for_ever(void)
 	YES(&a, KEY);
 	speak(&a, A_HZ, 400);
 	run(1900);
-	T_CHECK(out.keyed);
+	T_CHECK(held());
 	run(200);
-	T_CHECK(!out.keyed && idle());
+	T_CHECK(!held() && idle());
 	TOLD(&a, false, "none", "quiet");
 	T_CASE("... what comes then is nobody's, until the next press");
 	clear();
 	speak(&a, A_HZ, 400);
-	T_EQ(out.sent, 0); T_EQ(out.keyings, 0);
+	T_EQ(out.sent, 0); T_CHECK(idle());
 	YES(&a, KEY);
 	T_CASE("a sign of life keeps it");
 	for (int i = 0; i < 6; i++) { put(&a, 2, f, packet(&a, REMOTE_KEEPALIVE, a.session, NULL, 0, f)); run(1000); }
-	T_CHECK(out.keyed);
+	T_CHECK(held());
 	T_CASE("... but one of somebody else's session does not");
 	for (int i = 0; i < 3; i++) { put(&a, 2, f, packet(&a, REMOTE_KEEPALIVE, a.session + 1, NULL, 0, f)); run(1000); }
-	T_CHECK(!out.keyed);
+	T_CHECK(!held());
 	T_CASE("five minutes are enough for anybody");
 	YES(&a, KEY);
-	T_CHECK(out.keyed);
+	T_CHECK(held());
 	uint64_t from = rig_now;
-	while (out.keyed && rig_now - from < 400000) speak(&a, A_HZ, 20);
+	while (held() && rig_now - from < 400000) speak(&a, A_HZ, 20);
 	T_CHECK_MSG(rig_now - from >= 299000 && rig_now - from <= 301000, "%llu ms", (unsigned long long)(rig_now - from));
 	TOLD(&a, false, "none", "time");
 	run(1000);
@@ -823,7 +903,8 @@ static void no_key_for_ever(void)
 	T_CASE("the program ends with the key down");
 	YES(&a, KEY);
 	speak(&a, A_HZ, 200);
-	T_CHECK(out.keyed);
+	T_CHECK(held());
+	OFF_AIR();
 	port_down();
 	rig_idle(&R, 140);
 	T_CHECK(!out.keyed && !engine_cos_open(R.eng));
@@ -869,7 +950,7 @@ static void not_for(void)
 	T_CHECK(!(engine_uses(R.eng) & ENGINE_TUNING));
 	T_CHECK(idle());
 
-	T_CASE("while an operator talks the Radio page waits as for anything else that transmits");
+	T_CASE("while an operator talks the Radio page waits, as for anything that transmits");
 	YES(&a, KEY);
 	speak(&a, A_HZ, 100);
 	#define KEEP() put(&a, 2, f, packet(&a, REMOTE_KEEPALIVE, a.session, NULL, 0, f))
@@ -880,7 +961,7 @@ static void not_for(void)
 	KEEP(); NO("test-start " ID " one", "transmitting");
 	KEEP(); NO("level output 90", "transmitting");
 	KEEP(); OK("level input 13");
-	T_CHECK(out.keyed && control_remote_keyed(ctl));
+	T_CHECK(held() && !out.keyed);
 	speak(&a, A_HZ, 100);
 	YES(&a, UNKEY);
 	run(2000);
@@ -931,17 +1012,17 @@ static void odd_packets(void)
 	T_EQ(opus_packet_get_nb_channels(o), 2);
 	put(&a, 2, g, packet(&a, REMOTE_TX_AUDIO, a.session, o, n, g)); step(NULL);
 	opus_encoder_destroy(enc);
-	T_EQ(out.sent, 0); T_CHECK(!a.dead && out.keyed);
+	T_EQ(out.sent, 0); T_CHECK(!a.dead && held());
 	put(&a, 2, f, good); step(NULL);
 	T_EQ(out.sent, 1);
 	T_CASE("... and no sign of life either");
-	for (int i = 0; i < 120 && out.keyed; i++) { memcpy(g, f, good); g[8]++; put(&a, 2, g, good); step(NULL); }
-	T_CHECK(!out.keyed);
+	for (int i = 0; i < 120 && held(); i++) { memcpy(g, f, good); g[8]++; put(&a, 2, g, good); step(NULL); }
+	T_CHECK(!held());
 	TOLD(&a, false, "none", "quiet");
 	T_CASE("a word in the wrong place");
 	REFUSED(&a, "{\"id\":\"5\",\"cmd\":\"ptt\"}", "missing on");
 	REFUSED(&a, "{\"id\":\"5\",\"cmd\":\"remote\"}", "missing on");
-	T_CHECK(!out.keyed);
+	T_CHECK(!held());
 	YES(&a, KEY);                                      /* the session is still there */
 	YES(&a, UNKEY);
 	run(500);
@@ -1014,7 +1095,7 @@ static void behind(void)
 	stop();
 }
 
-/* ---- the audio thread is a little ahead of whoever lets go ---- */
+/* ---- the audio thread is a little ahead of whoever lets go: what went out while they had the key is not for them ---- */
 static void no_text(void *to, uint16_t session, const char *json) { }
 static void count(void *to, uint16_t session, const uint8_t *f, size_t n) { ((int *)to)[session]++; }
 
@@ -1032,7 +1113,7 @@ static void on_its_way(void)
 	t.seq++;
 	uint16_t me = remote_open(r, true), they = remote_open(r, true);
 	PERIODS(10);
-	T_CASE("the radio takes the key: what is of the operator still is not for them, and for the other one");
+	T_CASE("the radio takes the key: what is from before that is not for who had it, and for the other one");
 	T_CHECK(remote_ptt(r, me, true) == NULL);
 	memset(given, 0, sizeof given);
 	PERIODS(5);
@@ -1046,7 +1127,7 @@ static void on_its_way(void)
 	T_CHECK_MSG(given[me] == 3 && given[they] == 11, "%d and %d", given[me], given[they]);
 	rig_squelch(&R, false);
 	rig_idle(&R, 2000);
-	T_CASE("... nor for the next session of who talked");
+	T_CASE("... nor for the next session of that one");
 	T_CHECK(remote_ptt(r, me, true) == NULL);
 	remote_close(r, me);
 	memset(given, 0, sizeof given);
@@ -1081,16 +1162,23 @@ static void tones(void)
 	clear();
 	YES(&a, KEY);
 	speak(&a, A_HZ, 2000);
+	T_CASE("... and no tone is set for the transmitter either");
+	T_EQ(rig_tx_tone(&R), 0);
 	YES(&a, UNKEY);
 	run(1500);
-	T_EQ(out.sent, 100);
-	T_CASE("... and goes out with it, as everything from that talkgroup does");
+	T_EQ(out.sent, 100); OFF_AIR();
+	T_CASE("what a link says has the tone, as before");
+	clear();
+	link_talks(0, L_HZ, 2000);
+	T_EQ(rig_tx_tone(&R), own);
+	run(1500);
 	double t = at_hz(dac + n_dac / 2 - RATE / 4, RATE / 2, own_hz);
 	T_CHECK_MSG(t > -20 && t < -12, "%.1f dBFS at %.1f Hz", t, own_hz);
-	T_CHECK_MSG(ms_of(dac, n_dac, A_HZ) >= 1900, "%d ms", ms_of(dac, n_dac, A_HZ));
+	t = at_hz(dac + n_dac / 2 - RATE / 4, RATE / 2, L_HZ);
+	T_CHECK_MSG(t > -20, "%.1f dBFS of the link", t);
 	T_CASE("who listens hears neither the tone nor the data, and the voice at the level it had");
 	int mid = b.n_pcm / 2 - RATE / 4;
-	double v = at_hz(b.pcm + mid, RATE / 2, A_HZ), under = -200;
+	double v = at_hz(b.pcm + mid, RATE / 2, L_HZ), under = -200;
 	for (double hz = 60; hz <= 300; hz += 4) { double x = at_hz(b.pcm + mid, RATE / 2, hz); if (x > under) under = x; }
 	T_CHECK_MSG(v > -24 && v < -14, "%.1f dBFS of the voice", v);
 	T_CHECK_MSG(under < v - 35, "%.1f dBFS below 300 Hz, the voice has %.1f", under, v);
@@ -1101,28 +1189,32 @@ static void tones(void)
 	double level[2];
 	for (int k = 0; k < 2; k++) {
 		clear();
-		YES(&a, KEY); speak(&a, k ? 2500 : 500, 1500); YES(&a, UNKEY); run(1500);
+		link_talks(0, k ? 2500 : 500, 1500); run(1500);
 		level[k] = at_hz(b.pcm + b.n_pcm / 2 - RATE / 4, RATE / 2, k ? 2500 : 500);
 	}
 	T_CHECK_MSG(fabs(level[0] - level[1]) < 5, "%.1f and %.1f dBFS", level[0], level[1]);
-	T_CASE("the tone of the talkgroup, where the map has one, also when another is selected meanwhile");
+	T_CASE("nor is it set where the map has one for the talkgroup, whichever is selected meanwhile; a link still has it");
 	R.cfg.ctcss.map = true;
 	ctcss_entry_t line = { .set = true, .tg = 8 };
 	snprintf(line.link, sizeof line.link, "svxlink");
 	config_ctcss_put(&R.cfg.ctcss, mapped, &line);
 	run(100);
 	clear();
-	YES(&a, KEY);
-	speak(&a, A_HZ, 1000);
-	int half = n_dac;
-	YES(&a, "{\"id\":\"9\",\"cmd\":\"select\",\"slot\":2,\"target\":91}");       /* BrandMeister: not in the map */
-	speak(&a, A_HZ, 1000);
-	YES(&a, UNKEY);
+	link_talks(0, L_HZ, 1000);
+	T_EQ(rig_tx_tone(&R), mapped);
 	run(1500);
-	T_CHECK_MSG(at_hz(dac + half - RATE / 2, RATE / 2, map_hz) > -20 && at_hz(dac + half - RATE / 2, RATE / 2, own_hz) < -40, "%.1f and %.1f dBFS",
-	            at_hz(dac + half - RATE / 2, RATE / 2, map_hz), at_hz(dac + half - RATE / 2, RATE / 2, own_hz));
-	T_CHECK_MSG(at_hz(dac + half + RATE / 3, RATE / 2, own_hz) > -20 && at_hz(dac + half + RATE / 3, RATE / 2, map_hz) < -40, "%.1f and %.1f dBFS",
-	            at_hz(dac + half + RATE / 3, RATE / 2, own_hz), at_hz(dac + half + RATE / 3, RATE / 2, map_hz));
+	T_CHECK_MSG(at_hz(dac + n_dac / 2 - RATE / 4, RATE / 2, map_hz) > -20 && at_hz(dac + n_dac / 2 - RATE / 4, RATE / 2, own_hz) < -40, "%.1f and %.1f dBFS",
+	            at_hz(dac + n_dac / 2 - RATE / 4, RATE / 2, map_hz), at_hz(dac + n_dac / 2 - RATE / 4, RATE / 2, own_hz));
+	clear();
+	YES(&a, KEY);
+	speak(&a, A_HZ, 400);
+	T_EQ(rig_tx_tone(&R), 0);
+	YES(&a, "{\"id\":\"9\",\"cmd\":\"select\",\"slot\":2,\"target\":91}");       /* BrandMeister: not in the map */
+	speak(&a, A_HZ, 400);
+	T_EQ(rig_tx_tone(&R), 0);
+	YES(&a, UNKEY);
+	OFF_AIR();
+	run(1500);
 	T_CASE("a local over without the tone is still kept from the links");
 	clear();
 	rig_squelch(&R, true);
@@ -1265,6 +1357,7 @@ int main(void)
 	one_talker();
 	a_beep();
 	radio_first();
+	not_the_receivers();
 	no_key_for_ever();
 	not_for();
 	odd_packets();

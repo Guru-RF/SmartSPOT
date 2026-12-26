@@ -973,7 +973,10 @@ int main(int argc, char **argv)
                                 lb[i]->warned_full = true;
                             }
                         } else if (eng && i == HOTSPOT_RADIO) {
-                            engine_on_radio_rx(eng, pkt, n, gen);
+                            /* An operator's over (remote.h) keys no transmitter, so the receiver is not muted for it: what
+                             * it gives meanwhile, noise or the end of a local over, is no part of theirs. */
+                            if (!control_remote_keyed(ctrl))
+                                engine_on_radio_rx(eng, pkt, n, gen);
                             control_on_radio_rx(ctrl, pkt, n);
                         }
                     }
@@ -983,7 +986,7 @@ int main(int argc, char **argv)
                 while (read(digit_fd, &drain, sizeof drain) > 0) { /* clear */ }
                 int ridx; char dg;
                 while (audio_digit_pop(audio, &ridx, &dg) == 0)
-                    if (ridx == HOTSPOT_RADIO) engine_on_digit(eng, dg);
+                    if (ridx == HOTSPOT_RADIO && !control_remote_keyed(ctrl)) engine_on_digit(eng, dg);     /* nor is a digit */
             } else if (kind == K_ANN) {
                 uint64_t drain;
                 while (read(ann_fd, &drain, sizeof drain) > 0) { /* clear */ }

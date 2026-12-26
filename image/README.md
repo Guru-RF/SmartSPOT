@@ -1202,10 +1202,10 @@ only; the parrot cannot be armed from here at all. Which way a page came is told
 the socket it came in on, not by anything a browser or a frontend says.
 
 Somebody who has signed in can talk from here, with the remote page at `/app/`: it is
-the way in on which a browser gives a page its microphone. That keys the unit's
-transmitter from wherever they are. The hotspot program lets go of the key by itself
-when the sound stops for two seconds, after five minutes, and as soon as somebody
-is on the radio.
+the way in on which a browser gives a page its microphone. What they say goes to the
+selected link, from wherever they are, and does not key the unit's transmitter. The
+hotspot program lets go of the key by itself when the sound stops for two seconds,
+after five minutes, and as soon as somebody is on the radio.
 
 Every certificate is in public logs (certificate transparency): the name
 `<unit>.<tailnet>.ts.net` can be read there by anybody. Reaching it cannot: that
@@ -1587,9 +1587,9 @@ by itself, and `tests/power/run` for all of it together, on the unit of
 machine down and does nothing with it, and the targets it would start are masked.
 
 Somebody at `/app/` in the place of the radio (`src/remote.c`) is tested on that unit
-as well: `tests/remote/run`, from the sign-in on the page to the transmitter, the
-reflector and the sound that comes back, on the unit's own network and through the
-HTTPS frontend.
+as well: `tests/remote/run`, from the sign-in on the page to the reflector, the
+transmitter, which is not keyed for it, and the sound that comes back, on the unit's
+own network and through the HTTPS frontend.
 
 ## Not tested, and other limits
 

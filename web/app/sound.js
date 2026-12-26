@@ -71,6 +71,26 @@ const SOUND = (() => {
   }
   const rms = (x) => { let s = 0; for (const v of x) s += v * v; return Math.sqrt(s / (x.length || 1)); };
 
+  /* ---- what a meter shows of a sound: its level, and its spectrum ----
+     The sound goes to `analyser` as well as to where it is wanted. That branch leads nowhere: nothing of it is heard, and what
+     is measured goes on as it is. */
+  class Look {
+    constructor(ctx) {
+      this.ctx = ctx; this.next = 0;
+      this.analyser = ctx.createAnalyser();
+      this.analyser.fftSize = 512; this.analyser.smoothingTimeConstant = 0;
+      this.bins = new Float32Array(this.analyser.frequencyBinCount);
+    }
+    /* level: the RMS of the last piece that went through; to(reading, rate): at most every 50 ms */
+    at(level, to) {
+      const now = performance.now(), db = (v) => Math.min(0, Math.max(-120, v));
+      if (now < this.next) return;
+      this.next = now + 50;
+      this.analyser.getFloatFrequencyData(this.bins);
+      to({ rms_db: db(20 * Math.log10(level)), bands: Array.from(this.bins, db) }, this.ctx.sampleRate);
+    }
+  }
+
   /* ---- when what comes is heard ----
      Pieces are played one after the other, a little later than they come, so that the next one is there in time. After a stall, and
      when the voice gate of the hotspot lets go of what it held back, much comes at once: the silence in it is left out then, until it
@@ -92,7 +112,9 @@ const SOUND = (() => {
 
   /* ---- to hear ---- */
   class Ears {
-    constructor(ctx) { Object.assign(this, { ctx, queue: new Queue(), nodes: new Set(), decoders: {}, rates: {}, muted: false }); }
+    /* meter(reading, rate), if there is one: of what is played of the channel, as it is heard. Not of the receiver: that one the
+       hotspot measures itself. */
+    constructor(ctx, meter) { Object.assign(this, { ctx, meter, queue: new Queue(), nodes: new Set(), decoders: {}, rates: {}, muted: false }); }
     static can() { return typeof AudioDecoder === 'function' && typeof EncodedAudioChunk === 'function'; }
     packet(flags, opus) {
       const kind = flags & RF ? 'rf' : 'tx';                /* two coders made them: each has its own decoder */
@@ -112,15 +134,18 @@ const SOUND = (() => {
       d.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1 });
       return d;
     }
-    play(x, rate, kind) {
+    play(x, rate, kind, channel = kind === 'tx') {
       if (this.muted || this.ctx.state !== 'running') return;
       const key = kind + rate, r = this.rates[key] || (this.rates[key] = new Rate(rate, this.ctx.sampleRate));
-      const y = r.push(x), at = y.length ? this.queue.put(this.ctx.currentTime, y.length, this.ctx.sampleRate, rms(y)) : null;
+      const y = r.push(x), level = rms(y), at = y.length ? this.queue.put(this.ctx.currentTime, y.length, this.ctx.sampleRate, level) : null;
       if (at === null) return;
       const b = this.ctx.createBuffer(1, y.length, this.ctx.sampleRate), s = this.ctx.createBufferSource();
+      const look = channel && this.meter ? this.look || (this.look = new Look(this.ctx)) : null;
       b.copyToChannel(y, 0);
-      s.buffer = b; s.connect(this.ctx.destination);
-      s.onended = () => this.nodes.delete(s);
+      s.buffer = b;
+      if (look) s.connect(look.analyser);
+      s.connect(this.ctx.destination);
+      s.onended = () => { this.nodes.delete(s); if (look) look.at(level, this.meter); };
       s.start(at); this.nodes.add(s);
     }
     hush() {                                                /* what waits to be heard is not heard any more */
@@ -174,12 +199,8 @@ const SOUND = (() => {
       } catch (_) { this.close(); throw new Error('no microphone'); }
       this.node.port.onmessage = (e) => this.take(e.data);
       this.source.connect(this.node).connect(this.ctx.destination);      /* (it gives no sound: it only runs when it leads somewhere) */
-      /* A second branch of this same microphone, with no route to the speaker. */
-      this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 512;
-      this.analyser.smoothingTimeConstant = 0;
-      this.bins = new Float32Array(this.analyser.frequencyBinCount);
-      this.source.connect(this.analyser);
+      this.look = new Look(this.ctx);                       /* a second branch of this same microphone */
+      this.source.connect(this.look.analyser);
       track.onended = () => { this.close(); this.gone(); };
     }
     code(e, x, n) { const d = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: FRAME, numberOfChannels: 1, timestamp: n * 20000, data: x }); e.encode(d); d.close(); }
@@ -187,7 +208,7 @@ const SOUND = (() => {
       this.turn++;
       if (this.on) return;                                  /* pressed again before the end was out: the same over */
       this.on = true;
-      this.nextReading = 0;
+      this.look.next = 0;
       this.ctx.resume().catch(() => {});
       this.rate = new Rate(this.ctx.sampleRate, RATE); this.pcm = new Float32Array(0); this.n = 0;
       this.coder = this.encoder((p) => { if (fits(p)) this.packet(p); });
@@ -202,13 +223,7 @@ const SOUND = (() => {
       for (; at + FRAME <= all.length; at += FRAME) {
         const f = all.slice(at, at + FRAME);
         this.code(this.coder, f, this.n++);
-        const now = performance.now();
-        if (now >= this.nextReading) {
-          this.nextReading = now + 50;
-          this.analyser.getFloatFrequencyData(this.bins);
-          const db = (v) => Math.min(0, Math.max(-120, v));
-          this.meter({ rms_db: db(20 * Math.log10(rms(f))), bands: Array.from(this.bins, db) }, this.ctx.sampleRate);
-        }
+        this.look.at(rms(f), this.meter);
       }
       this.pcm = all.slice(at);
     }

@@ -146,9 +146,9 @@ class Reflector:
             except OSError:
                 pass
 
-    def talk(self, tg, seconds, call="Q9ZZZ", late=0):
+    def talk(self, tg, seconds, call="Q9ZZZ", late=0, opus=(SILENCE,)):
         """Somebody talks on a talk group: their callsign, then audio, in real time. The one goes by TCP and the other by UDP: late says after how
-        many packets of the audio the callsign comes."""
+        many packets of the audio the callsign comes. opus: the packets, one after the other and then again from the first."""
         def named():
             for p in list(self.peers):
                 p.send(TALKER_START, struct.pack(">I", tg) + text(call))
@@ -161,7 +161,8 @@ class Reflector:
                 named()
             for p in list(self.peers):
                 if p.udp:
-                    self.udp.sendto(struct.pack(">HHHH", U_AUDIO, p.id, seq & 0xFFFF, len(SILENCE)) + SILENCE, p.udp)
+                    sound = opus[seq % len(opus)]
+                    self.udp.sendto(struct.pack(">HHHH", U_AUDIO, p.id, seq & 0xFFFF, len(sound)) + sound, p.udp)
             seq += 1
             time.sleep(0.02)
         for p in list(self.peers):

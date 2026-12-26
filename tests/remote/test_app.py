@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -I
 """Somebody who uses the hotspot from a phone or a computer (/app/, docs/API.md 7.2), with the real hotspot program, setup
-service and pages under a real systemd: what they say goes to the link and out on the transmitter, they hear the channel and
-not themselves, the radio comes first, and who has not given the setup code gets nothing but the files of the page.
+service and pages under a real systemd: what they say goes to the link and never to the transmitter, which still sends what
+the link says, they hear the channel, the radio comes first, and who has not given the setup code gets nothing but the files
+of the page.
 
 In real time and over the unit's network cable, as web/app/ does it, or a program that has only read docs/API.md. Everything
 else is as in tests/apply: its unit.py (the unit), reflector.py (who it is connected to), fakehw.c (its board).
@@ -25,7 +26,7 @@ import unit                                                            # noqa: E
 from reflector import SILENCE                                          # noqa: E402
 from unit import BOARD, HOTSPOT, board, keyed, now_ms, pid, put, sh, wait   # noqa: E402
 
-RF, NET, OPERATOR = 1, 2, 4                                            # whose sound it is
+RF, NET = 1, 2                                                         # whose sound it is
 TX_AUDIO, RX_AUDIO, ALIVE = 0x04, 0x84, 0x06
 
 setUpModule = base.setUpModule
@@ -64,7 +65,7 @@ class Operator(unit.Dash):
 
     def __init__(self, page):
         super().__init__(page)
-        self.number, self.last, self.sound, self.told = 0, 0, [], []
+        self.number, self.last, self.sound, self.told, self.at = 0, 0, [], [], 0
         ans = self.ask("remote", on=True, ticket=page.leave())
         assert ans["ok"], ans
         self.offer = ans["result"]
@@ -81,6 +82,7 @@ class Operator(unit.Dash):
                     self.say(cmd="heard", session=session, seq=number)
             elif m.get("type") == "ptt":
                 self.told.append((m["granted"], m["owner"], m.get("why")))
+                self.at = now_ms()
             yield m
 
     def look(self, seconds):
@@ -88,12 +90,12 @@ class Operator(unit.Dash):
             pass
 
     def until(self, *want, seconds=5):
-        """Until that is the last it was told of the channel (granted, owner, why); when that was."""
+        """Until that is the last it was told of the channel (granted, owner, why); when it came."""
         end = time.monotonic() + seconds
         while self.told[-1:] != [want]:
             assert time.monotonic() < end, "not %s, but %s" % (want, self.told)
             self.look(0.01)
-        return now_ms()
+        return self.at
 
     def heard(self):
         """What came since the last time: [(whose, packet)]."""
@@ -135,17 +137,9 @@ class Remote(base.Rig):
         o.until(False, "none", None)
         return o
 
-    def ptt(self, since):
-        return [(t, w) for t, w in board(since) if w.startswith("ptt")]
-
-    def off(self, since, asked, ms, and_then=()):
-        """The transmitter was keyed once since then, and goes off within ms of that moment."""
-        self.assertTrue(wait(lambda: len(self.ptt(since)) > 1, 5, 0.02), self.ptt(since))
-        time.sleep(0.3)
-        ptt = self.ptt(since)
-        self.assertEqual([w for _, w in ptt], ["ptt 1", "ptt 0", *and_then], ptt)
-        self.assertLess(ptt[1][0] - asked, ms, ptt)
-        return ptt[1][0] - asked
+    def sent(self, since):
+        """What the transmitter did since then: keyed, let go, and what it was given to send."""
+        return [w for _, w in board(since) if w.startswith(("ptt", "heard"))]
 
 
 class Talks(Remote):
@@ -180,7 +174,7 @@ class Talks(Remote):
         return [p for _, p in got[0]][-95:-20]
 
     def over(self, a, b, words):
-        """One over of a's, with everything that comes of it."""
+        """One over of a's, with everything that comes of it: the link gets it, and nobody else."""
         for o in (a, b):
             o.look(0.1)
             o.heard()
@@ -190,25 +184,15 @@ class Talks(Remote):
         self.assertEqual((a.told[-1], b.told[-1]), ((True, "remote", None), (False, "remote", None)))
         up = now_ms()
         self.assertEqual(a.key(False)["result"], {})
+        free = max(o.until(False, "none", None) for o in (a, b)) - up
         for o in (a, b):
-            o.until(False, "none", None)
-        late = self.off(t, up, 900)
-        for o in (a, b):
-            o.look(0.3)
+            o.look(0.5)
         self.assertEqual(self.reflector.heard - link, len(words), "what the link got")
-        self.assertEqual(a.heard(), [], "who talks hears themselves")
-        got = b.heard()
-        self.assertEqual({whose for whose, _ in got}, {OPERATOR})
-        self.assertTrue(len(words) <= len(got) <= len(words) + 12, "%d of %d" % (len(got), len(words)))
-        sounded = wait(lambda: [list(map(int, w.split()[1:])) for _, w in board(t) if w.startswith("heard")], 3)
-        self.assertEqual(len(sounded), 1, sounded)
-        n, peak, low, mid, high = sounded[0]
-        self.assertTrue(mid > 1000 and mid > 20 * max(low, high), "not the tone that was said: %s" % sounded)
-        self.assertTrue(len(words) * 320 - 1600 <= n <= len(words) * 320 + 9600, "%d ms of it" % (n // 16))
-        keyed_after = self.ptt(t)[0][0] - t
-        print("      keyed after %d ms, off %d ms after the key-up; %d packets to the link, %d to who listens" % (keyed_after, late, len(words), len(got)), flush=True)
-        self.assertLess(keyed_after, 200)
+        self.assertEqual((a.heard(), b.heard()), ([], []), "what an operator says is heard from here")
+        self.assertEqual(self.sent(t), [], "the transmitter was keyed for it, or given it")
         self.assertEqual(channels(t), [], "an over from here is on the channel that the radio has")
+        print("      %d packets to the link, nothing to the transmitter; the channel is free %d ms after the key-up" % (len(words), free), flush=True)
+        self.assertLess(free, 300)
 
 
 class Once(Talks):
@@ -219,9 +203,9 @@ class Once(Talks):
         words = self.words(a, b)
         self.over(a, b, words)
         self.over(b, a, words)                      # and the answer
-        # somebody on the network talks: both hear it, and the key waits
+        # somebody on the network talks: that goes out on the transmitter, both hear it, and the key waits
         t = now_ms()
-        talk = threading.Thread(target=self.reflector.talk, args=(91, 2))
+        talk = threading.Thread(target=self.reflector.talk, args=(91, 2), kwargs={"opus": words})
         talk.start()
         for o in (a, b):
             o.until(False, "net", None)
@@ -233,7 +217,15 @@ class Once(Talks):
             self.assertEqual({whose for whose, _ in got}, {NET})
             self.assertTrue(90 <= len(got) <= 130, len(got))
         talk.join()
-        self.assertEqual((len(keyed(t)), pid()), (1, self.pid))
+        self.assertTrue(wait(lambda: len(self.sent(t)) > 2, 5), self.sent(t))
+        sent = self.sent(t)
+        self.assertEqual([w.split()[0] for w in sent].count("heard"), 1, sent)
+        self.assertEqual([w for w in sent if w.startswith("ptt")], ["ptt 1", "ptt 0"], sent)
+        n, peak, low, mid, high = map(int, next(w for w in sent if w.startswith("heard")).split()[1:])
+        print("      the link's %d ms went out on the transmitter" % (n // 16), flush=True)
+        self.assertTrue(mid > 1000 and mid > 20 * max(low, high), "not the tone that was said: %s" % sent)
+        self.assertTrue(29000 <= n <= 42000, "%d ms of it" % (n // 16))
+        self.assertEqual(pid(), self.pid)
 
 
 class Away(Talks):
@@ -258,28 +250,27 @@ class Away(Talks):
 
 class First(Remote):
     def test_the_radio_takes_the_key_and_who_is_gone_has_let_go(self):
-        a, b = self.operator(), self.operator()
+        a, b = self.operator(), self.operator(self.signed_in(App))
+        t = now_ms()
 
         def talking(o):
-            t = now_ms()
             self.assertEqual(o.key(True)["result"], {"granted": True})
             o.speak([SILENCE] * 40, b)
-            self.assertEqual([w for _, w in self.ptt(t)], ["ptt 1"])
-            return t
+            self.assertEqual((o.told[-1], b.told[-1]), ((True, "remote", None), (False, "remote", None)))
         # somebody is on the radio
-        t = talking(a)
+        talking(a)
         unit.squelch(True)
         opened = now_ms()
         a.speak([SILENCE] * 25, b)                  # a page that has not been told yet
         self.assertEqual((a.told[-1], b.told[-1]), ((False, "rf", "rf"), (False, "rf", None)))
-        self.assertLessEqual({whose for whose, _ in b.heard()}, {OPERATOR, RF}, "the end of an operator's over is said to be somebody else's")
-        self.assertEqual({whose for whose, _ in a.heard()} - {RF}, set(), "who talked hears the end of it")
-        print("      off %d ms after the squelch opened" % self.off(t, opened, 150), flush=True)
+        self.assertLessEqual({whose for whose, _ in a.heard() + b.heard()}, {RF}, "what an operator said is heard from here")
+        print("      it is the radio's %d ms after the squelch opened" % (a.at - opened), flush=True)
+        self.assertLess(a.at - opened, 150)
         self.assertEqual(a.key(True)["error"], "busy: rf")
         unit.squelch(False)
         a.until(False, "none", None)
         # the Radio page waits, as for whatever transmits
-        t = talking(a)
+        talking(a)
         channel = {"rx": "433.4500", "tx": "433.4500", "wide": False, "tone": self.page.radio()["radio"]["tx_tone"]}
         a.send(ALIVE)
         status, ans = self.page.set_radio("channel", channel)
@@ -289,21 +280,24 @@ class First(Remote):
         a.send(ALIVE)
         a.until(False, "none", "quiet")
         self.assertTrue(1900 < now_ms() - last < 2300, now_ms() - last)
-        self.off(t, last, 2400)
+        b.until(False, "none", None)
         # the phone is gone
-        t = talking(a)
+        talking(a)
         a.s.close()
-        print("      off %d ms after the connection" % self.off(t, now_ms(), 300), flush=True)
+        gone = now_ms()
+        free = b.until(False, "none", None) - gone
+        print("      free %d ms after the connection" % free, flush=True)
+        self.assertLess(free, 300)
         # signed out
         a = self.operator()
-        t = talking(a)
+        talking(a)
         self.assertEqual(self.page.http("POST", "/logout", {"token": self.page.token})[0], 303)
         asked = now_ms()
-        self.off(t, asked, 2500)
+        self.assertLess(b.until(False, "none", None) - asked, 2500)
         a.look(3)
         self.assertTrue(a.over, "signed out, and the connection is still there")
         self.assertEqual(self.page.set_radio("remote", {})[0], 403)
-        self.assertEqual(pid(), self.pid)
+        self.assertEqual((self.sent(t), pid()), ([], self.pid), "the transmitter was keyed")
 
 
 class Others(Remote):
@@ -312,9 +306,11 @@ class Others(Remote):
         t = now_ms()
         self.assertEqual(a.key(True)["result"], {"granted": True})
         a.speak([SILENCE] * 40)
-        asked = now_ms()
         sh("systemctl", "stop", HOTSPOT)
-        print("      off %d ms after the stop" % self.off(t, asked, 300, ["ptt 0"]), flush=True)       # once more as it closes the board
+        self.assertEqual(self.sent(t), ["ptt 0", "ptt 0"])      # as it ends, and as it closes the board: it was not keyed before that
+        self.assertEqual(unit.show("Result"), "success")
+        a.look(1)
+        self.assertTrue(a.over, "the program has ended, and the connection is still there")
 
     def test_who_has_not_given_the_code_gets_the_files_and_nothing_else(self):
         guest = App(self.house)

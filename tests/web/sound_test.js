@@ -83,6 +83,26 @@ main('sound_test', async () => {
   ears.play(samples, out.sampleRate, 'pcm');
   eq([out.played[0].to, [...out.played[0].buffer.d]], [out.destination, [...samples]], 'unity through to the speaker, including near full scale');
 
+  T('what a meter shows of the channel');
+  const shown = [], loud = (n, v = 0.1) => new Float32Array(n).fill(v), hear = async (flags, n = 1, v = 10) => { for (let i = 0; i < n; i++) { ears.packet(flags, bytes(TOC, v)); await clock.run(20); } };
+  out = new Output(); ears = new SOUND.Ears(out, (r, rate) => shown.push({ ...r, rate, at: clock.now })); W.bins = [-90, -45, -12];
+  await hear(2); await clock.run(80); eq(shown.length, 0, 'nothing before it is heard');
+  await hear(2, 1); await clock.run(200); shown.length = 0;
+  await hear(2, 100); await clock.run(200);
+  ok(shown.length >= 30 && shown.length <= 40 && shown.every((r, i) => !i || r.at - shown[i - 1].at >= 50 && r.at - shown[i - 1].at <= 80), `about every 50 ms (${shown.length} in two seconds)`);
+  eq([shown[0].rate, Math.round(shown[0].rms_db), shown[0].bands.slice(0, 4), shown[0].bands.length], [48000, -20, [-90, -45, -12, -120], 256], 'the level and the spectrum of what is played');
+  eq([out.played.every((s) => s.goes.length === 2 && s.goes[0].getFloatFrequencyData && s.goes[1] === out.destination), new Set(out.played.map((s) => s.goes[0])).size, out.played.every((s) => s.buffer.d.every((v) => v === Math.fround(0.1)))],
+     [true, 1, true], 'it goes to the speaker as it came, and past the one analyser, which leads nowhere');
+  shown.length = 0; await hear(1, 25); await clock.run(300);
+  eq([shown.length, out.played.slice(-25).every((s) => s.goes.length === 1 && s.goes[0] === out.destination)], [0, true], 'nothing of the receiver: that is the other coder');
+  for (const flags of [0, 4]) { shown.length = 0; await hear(flags, 10); await clock.run(300); ok(shown.length >= 3, `flags ${flags}: the coder of the channel`); }
+  shown.length = 0; ears.play(loud(640), 16000, 'pcm', true); await clock.run(300); ears.play(loud(640), 16000, 'pcm'); await clock.run(300);
+  eq(shown.length, 1, 'without Opus: only what is said to be of the channel');
+  shown.length = 0; await hear(2, 5); const heardOf = shown.length; ears.mute(true); await clock.run(500); await hear(2, 5); await clock.run(500);
+  eq([heardOf, shown.length], [0, 0], 'muted: what is not heard is not shown'); ears.mute(false);
+  shown.length = 0; await hear(2, 10, 0); await clock.run(300); eq(shown[0].rms_db, -120, 'silence is a level too');
+  shown.length = 0; await hear(2, 10, 50); await clock.run(300); const asHeard = shown[0];
+
   T('who can talk');
   const M = SOUND.Mic, made = () => {
     const m = new M(new Output(), { packet: (p) => m.packets.push(hex(p)), meter: (r, rate) => m.readings.push({ ...r, rate }), gone: () => { m.went = true; } });
@@ -102,7 +122,7 @@ main('sound_test', async () => {
   const node = W.nodes[W.nodes.length - 1], block = (v = 0.5) => new Float32Array(480).fill(v), give = (n, v) => { for (let i = 0; i < n; i++) node.port.onmessage({ data: block(v) }); };
   eq([W.track.enabled, node.said, W.modules.includes('worklet.js')], [false, [], true], 'open, and silent: the button is not down');
   give(20); eq([m.packets, m.readings], [[], []], 'nothing that comes then is coded or shown');
-  ok(W.branches.length === 2 && W.branches.includes(node) && W.branches.includes(m.analyser), 'one microphone feeds the encoder and the analyser');
+  ok(W.branches.length === 2 && W.branches.includes(node) && W.branches.includes(m.look.analyser), 'one microphone feeds the encoder and the analyser');
   W.bins = [-90, -45, -12];
   m.start();
   eq([W.track.enabled, node.said], [true, [true]], 'the button goes down');
@@ -114,6 +134,7 @@ main('sound_test', async () => {
   ok(coder.got.every((d) => d.closed), 'and what was coded is given back');
   const reading = m.readings[0];
   eq([reading.rate, Math.round(reading.rms_db), reading.bands.slice(0, 4)], [48000, -6, [-90, -45, -12, -120]], 'microphone RMS and spectrum, including silent bins');
+  eq([asHeard.rate, Math.round(asHeard.rms_db), asHeard.bands], [reading.rate, Math.round(reading.rms_db), reading.bands], 'and as loud when it is heard as when it is said');
   const before = m.packets.length;
   const over = m.stop(); give(10);
   ok(m.packets.length >= before + 4, 'let go: the end of the last word is still taken');

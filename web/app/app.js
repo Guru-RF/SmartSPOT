@@ -1,8 +1,9 @@
 'use strict';
 /* /app/: a phone or a computer in the place of a handheld. Its operator hears the radio and the network, and while the key is
-   down the microphone goes to both. Here is the page: who is signed in, the connection, and what is shown and pressed. The key
-   is ptt.js, the sound sound.js. It works the hotspot as any other program can (docs/API.md, section 7.2), and it is no way to
-   tune it: no channel, frequency or bandwidth is sent from here, and the hotspot stays on the channel of the Radio tab.
+   down the microphone goes to the selected link, and not out on the radio. Here is the page: who is signed in, the connection,
+   and what is shown and pressed. The key is ptt.js, the sound sound.js. It works the hotspot as any other program can
+   (docs/API.md, section 7.2), and it is no way to tune it: no channel, frequency or bandwidth is sent from here, and the
+   hotspot stays on the channel of the Radio tab.
 
    It is given out by one of two, and signs in as the dashboard there does: the setup pages of the card image (`card`), with
    the unit's setup code; or the hotspot program itself (`daemon`), with the login of its configuration. */
@@ -172,7 +173,7 @@ function enter() {
 }
 function down() {                                  /* nothing stays here as if it were so now */
   up = false; gone();
-  talkIn = 0; stream = -1; S = talker = buttons = null; picked = -1;
+  talkIn = 0; stream = -1; S = talker = buttons = null; picked = -1; operator = false;
   asked.forEach((done) => done({ ok: false, error: 'the connection was lost' }));
   clearTimeout(soundAgain);
   if (ears) ears.hush();
@@ -215,7 +216,7 @@ function event(m) {
       if (S) { S.links.filter((l) => l.slot === m.slot).forEach((l) => { l.connected = m.connected; }); links(); }
       break;
     case 'talker': talker = m.active ? m : null; links(); break;
-    case 'ptt': if (m.session === talkIn) key.event(m); break;
+    case 'ptt': if (m.session === talkIn) { operator = m.owner === 'remote'; key.event(m); } break;
     case 'listen': if (m.on === false && m.stream === stream) { stream = -1; silent(m.why); } break;
   }
 }
@@ -249,7 +250,9 @@ function links() {
     $(id).setAttribute('aria-pressed', String(!!on));
   }
   shortcuts();
-  text('sel', !S ? '\u2014' : sel.target ? `${here ? title(here) : sel.network} \u00b7 ${place(sel.network, sel.target, here)}` : 'Parked');
+  channel = sel.target ? place(sel.network, sel.target, here) : '';
+  text('sel', !S ? '\u2014' : channel ? `${here ? title(here) : sel.network} \u00b7 ${channel}` : 'Parked');
+  meterOf();
   const t = talker, on = t && at(t.slot);
   text('talker', !t ? '' : '\u25b6 ' + [who(t), t.slot === sel.slot && t.target === sel.target ? '' : `${on ? title(on) : t.network}${t.target ? ' ' + place(t.network, t.target, on) : ''}`].filter(Boolean).join(' \u00b7 '));
 
@@ -360,9 +363,21 @@ function signal() {
   segments.forEach((s, i) => s.classList.toggle('on', i < n));
   text('smeterVal', live ? (n <= 9 ? 'S' + n : 'S9+' + (n - 9) * 10) + ' · ' + v : '—');
 }
+/* What the level and the spectrum are of: the microphone while this page talks, the radio while that has a carrier, and else
+   the selected channel, as it is played here. Parked it is nothing: a receiver without a carrier has only its noise. */
+const MIC = 'Mic', RX = 'RX';
+let talking = false, carrier = false, channel = '', shown = '';      /* channel: the selected one, '' when parked; shown: one of the three, or '' */
+let operator = false;                             /* somebody at a page like this has the key: that is told as a carrier too, and the receiver has none */
+function meterOf() {
+  const now = talking ? MIC : carrier ? RX : channel;
+  if (now === shown) return;
+  shown = now;
+  text('audSide', shown || RX);
+  audio();                                        /* never carry readings across the change of source */
+}
 /* The subscription lasts five seconds. The echoed clock lets us discard a delayed reading
    and count only the rest of its lifetime after it arrives. */
-let renewMeter = null, stale = null, showingMic = false;
+let renewMeter = null, stale = null;
 const FRESH = 1000;
 function askMeter() {
   clearTimeout(renewMeter);
@@ -372,14 +387,16 @@ function askMeter() {
 }
 function stopMeter() {
   clearTimeout(renewMeter);
+  carrier = false; meterOf();
   audio();
 }
 function receiveMeter(m) {
-  if (!up || document.hidden || showingMic) return;
+  if (!up || document.hidden) return;
   const age = Math.max(0, performance.now() - m.t - m.dt);
   if (!(age < FRESH)) return;
-  if (m.in && m.in.state === 'ok') audio(m.in, m.rate, FRESH - age);
-  else audio();
+  carrier = !!m.in && m.in.state === 'ok' && !!m.in.carrier && !operator;
+  meterOf();
+  if (shown === RX) audio(m.in, m.rate, FRESH - age);
 }
 let bars = [];
 function audio(side, rate, lifetime = FRESH) {
@@ -448,12 +465,7 @@ function keyShow() {
   text('pttMore', s === 'talking' ? clock() : s === 'off' && up ? trouble || (no ? WHY[no][0] : '') : more);
   b.disabled = started === 'asking';
   const mine = s === 'asking' || s === 'talking' || s === 'ending';
-  const speaking = started === 'yes' && mine;
-  if (speaking !== showingMic) {
-    showingMic = speaking;
-    text('audSide', speaking ? 'Mic' : 'RX');
-    audio();                                      /* never carry readings across the change of source */
-  }
+  talking = started === 'yes' && mine; meterOf();
   if (ears) ears.mute(muted || mine);              /* what was on its way when the button went down is not heard into the microphone */
   if (key.note && s !== 'refused' && key.note !== $('pttNote').textContent) note(key.note);
   else if (!key.note && mine) note('');
@@ -477,13 +489,13 @@ async function start() {                           /* on a press: a browser give
   const Sound = window.AudioContext || window.webkitAudioContext;
   if (!Sound) { note('This browser has no sound for a page.'); return; }
   started = 'asking'; note(''); keyShow();
-  if (!ears) ears = new SOUND.Ears(new Sound());
+  if (!ears) ears = new SOUND.Ears(new Sound(), (reading, rate) => { if (channel && shown === channel && !document.hidden) audio(reading, rate); });
   ears.ctx.resume().catch(() => {});
   no = opus() ? SOUND.Mic.not() : window.isSecureContext ? 'no encoder' : 'insecure';
   if (!no && !mic) {
     const m = new SOUND.Mic(ears.ctx, {
       packet: talk,
-      meter: (reading, rate) => { if (showingMic && !document.hidden) audio(reading, rate); },
+      meter: (reading, rate) => { if (shown === MIC && !document.hidden) audio(reading, rate); },
       gone: () => { mic = null; no = 'no microphone'; gone(); key.ready(false, 'Listening only'); why(); },
     });
     try { await m.open(); mic = m; } catch (e) { no = WHY[e.message] ? e.message : 'no microphone'; }
@@ -522,7 +534,7 @@ function heard(buf) {
   const v = new DataView(buf), n = (buf.byteLength - 8) >> 1;
   if (n < 1 || v.getUint8(0) !== 1 || v.getUint16(2, true) !== stream) return;
   sendRaw({ cmd: 'heard', stream, n: v.getUint32(4, true) });
-  if (ears) ears.play(Float32Array.from({ length: n }, (_, i) => v.getInt16(8 + 2 * i, true) / 32768), SOUND.RATE, 'pcm');
+  if (ears) ears.play(Float32Array.from({ length: n }, (_, i) => v.getInt16(8 + 2 * i, true) / 32768), SOUND.RATE, 'pcm', v.getUint8(1) === 1);      /* 1: `out` */
 }
 let finger = null, space = false;
 function gone() {

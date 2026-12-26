@@ -29,6 +29,7 @@ int      rig_svx_selects;
 void   (*rig_heard)(const int16_t *lr, int frames);
 void   (*rig_on_ptt)(bool on);
 void   (*rig_on_rx)(const uint8_t *opus, int len);
+bool   (*rig_remote)(void);
 static _Atomic bool ptt_line;   /* the same, for the radio module's thread */
 const engine_link_t *rig_links;
 int      rig_n_links;
@@ -335,12 +336,12 @@ static void main_loop(rig_t *r)
 		out.pkts = (out.pkts ^ ((uint32_t)n << 8 | gen)) * 16777619u;
 		for (int i = 0; i < n; i++) out.pkts = (out.pkts ^ pkt[i]) * 16777619u;
 		out.coded++;
-		engine_on_radio_rx(r->eng, pkt, n, gen);
+		if (!rig_remote || !rig_remote()) engine_on_radio_rx(r->eng, pkt, n, gen);
 		if (rig_on_rx) rig_on_rx(pkt, n);
 	}
 	while (audio_digit_pop(r->audio, &idx, &d) == 0) {
 		if (out.n_digits < (int)sizeof out.digits - 1) out.digits[out.n_digits++] = d;
-		engine_on_digit(r->eng, d);
+		if (!rig_remote || !rig_remote()) engine_on_digit(r->eng, d);
 	}
 	engine_tick(r->eng, rig_now);
 	radio_tick(r->mgr, rig_now);
@@ -587,6 +588,7 @@ int rig_dac(rig_t *r, int16_t *to, int room)
 
 #ifdef CFG_CTCSS_TONES
 void rig_tone_look(rig_t *r, int *tone, float *level_db, float *snr_db) { ctcss_det_look(r->audio->ct_det[0], tone, level_db, snr_db); }
+int  rig_tx_tone(rig_t *r) { return atomic_load(&r->audio->ct_tone[0]); }
 #endif
 
 void rig_capture_only(rig_t *r, const int16_t *pcm);

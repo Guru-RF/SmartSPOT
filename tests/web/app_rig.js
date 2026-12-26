@@ -84,7 +84,14 @@ function sounds(clock) {
     get currentTime() { return (clock.now - this.born) / 1000; }
     resume() { this.state = 'running'; return Promise.resolve(); }
     createBuffer(ch, n, rate) { const d = new Float32Array(n); return { ch, n, rate, d, copyToChannel: (x) => d.set(x) }; }
-    createBufferSource() { const o = this, s = { stopped: false, connect: (x) => { s.to = x; }, disconnect: () => { s.to = null; }, start: (at) => { s.at = at; o.played.push(s); }, stop: () => { s.stopped = true; } }; return s; }
+    /* goes: all that it is connected to, to: the last of them. It says when it is over, also when it is stopped. */
+    createBufferSource() {
+      const o = this, over = () => { if (s.onended) s.onended(); };
+      const s = { stopped: false, goes: [], onended: null, connect: (x) => { s.to = x; s.goes.push(x); }, disconnect: () => { s.to = null; s.goes = []; },
+                  start: (at) => { s.at = at; o.played.push(s); clock.later(() => { if (!s.stopped) over(); }, (at - o.currentTime + s.buffer.n / s.buffer.rate) * 1000); },
+                  stop: () => { s.stopped = true; clock.later(over, 0); } };
+      return s;
+    }
     createMediaStreamSource(stream) { return { stream, connect: (x) => { W.branches.push(x); return x; } }; }
     createAnalyser() {
       return {

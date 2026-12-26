@@ -13,7 +13,6 @@
 #include "log.h"
 #include "opus_codec.h"
 #include "subaudio.h"
-#include "txlevel.h"
 #include "util.h"
 
 #define RADIO        0          /* the hotspot's radio, the first one                                          */
@@ -35,7 +34,7 @@ typedef struct {
     uint16_t sent, heard;       /* the number of the last frame that went, and of the last one that arrived    */
     bool     told, granted;     /* what it was told last                                                       */
     owner_t  owner;
-    bool     deaf;              /* what the transmitter got up to this period can be what it said itself       */
+    bool     deaf;              /* what the transmitter got up to this period is from when it had the key      */
     unsigned deaf_to;
 } session_t;
 
@@ -49,15 +48,14 @@ struct remote {
 
     /* the key */
     session_t *holder;          /* who has it; NULL: nobody                                                    */
-    bool       ending;          /* it is up, and the end of what was said is still on its way out              */
+    bool       ending;          /* it is up: the over ends with the next remote_tick()                         */
     bool       busy;            /* the engine is being told: nobody is told of what is half done               */
     bool       over;            /* the engine took it as an over (remote_over())                               */
     uint8_t    gen;             /* ... and its audio has this generation                                       */
     uint64_t   since, last;     /* it went down; the last sign of life                                         */
-    uint64_t   up_at, up_by;    /* the end is out then, as far as it is known; it is over by then              */
     uint64_t   room_at;
     int        room;            /* ms that may come at once                                                    */
-    int        frames, bad, extra, lost;
+    int        frames, bad, extra;
 
     /* what the operators hear of what is transmitted */
     opus_chan_t     *enc;
@@ -154,21 +152,6 @@ static const char *not_now(const remote_t *r)
 
 /* ---- the key ---- */
 
-/* The tone that goes out with it, as with what comes from the talkgroup that is selected (engine.c: ct_tone_for()). */
-static int tone_now(const remote_t *r)
-{
-    const ctcss_config_t *c = &r->cfg->ctcss;
-    char token[CFG_CTCSS_LINK + 16];
-    const char *dest;
-    uint32_t tg = engine_cur_tg(r->eng);
-    if (!config_ctcss_soft(r->cfg, RADIO)) return 0;            /* the module's own, if it has one */
-    if (c->map && tg && engine_link_id(r->eng, engine_cur_link(r->eng), token, sizeof token, &dest)) {
-        int t = config_ctcss_for(c, token, tg);
-        if (t) return t;
-    }
-    return config_ctcss_tone(r->cfg, RADIO);
-}
-
 /* engine.c, as a local over begins. One that is not from here stays as it is. */
 void remote_over(uint8_t prev_gen, bool *ct_ok, bool *holding)
 {
@@ -200,32 +183,26 @@ static const char *take(remote_t *r, session_t *s, uint64_t now)
     r->ending = false;
     r->since = r->last = r->room_at = now;
     r->room = ROOM_MS;
-    r->frames = r->bad = r->extra = r->lost = 0;
-    radio_net_level_reset(r->mgr, RADIO);       /* a voice of its own: it begins with its own level */
-    radio_ptt(r->mgr, RADIO, true);
-    radio_ctcss_tx(r->mgr, RADIO, tone_now(r));
+    r->frames = r->bad = r->extra = 0;
     log_info("remote: session %u has the key", s->id);
     return NULL;
 }
 
 /* The key is nobody's again. why: what took it away (NULL: the operator let go); rf: the squelch is open, and the
- * engine is told of that over now. */
+ * engine is told of that over now. The transmitter is left as it is: nothing of an operator's is on it, so a carrier that
+ * is up is the engine's, for what a link says or the hotspot itself. */
 static void let_go(remote_t *r, const char *why, bool rf, uint64_t now)
 {
     session_t *s = r->holder;
     char more[96] = "";
-    if (r->bad || r->extra || r->lost)
-        snprintf(more, sizeof more, ", %d not taken (no Opus of 20 ms), %d too many, %d not for the transmitter", r->bad, r->extra, r->lost);
+    if (r->bad || r->extra)
+        snprintf(more, sizeof more, ", %d not taken (no Opus of 20 ms), %d too many", r->bad, r->extra);
     log_info("remote: session %u let go after %.1f s%s%s%s (%d frames%s)", s->id, (double)(now - r->since) / 1000.0,
              why ? ": " : "", why ? why : "", rf ? ", the squelch is open" : "", r->frames, more);
     r->holder  = NULL;
     r->ending  = false;
-    s->deaf    = true;                          /* a period or two of it can be on their way still */
+    s->deaf    = true;                          /* a period or two of that time can be on their way still */
     s->deaf_to = r->tap_seq + AHEAD;
-    if (engine_cos_open(r->eng) || engine_state(r->eng) == ENG_IDLE) {
-        radio_ptt(r->mgr, RADIO, false);        /* what is still queued goes with it */
-        radio_ctcss_tx(r->mgr, RADIO, 0);
-    }                                           /* else the engine has begun something: the transmitter is its */
     squelch_to(r, false);
     if (rf) {
         r->busy = true;
@@ -236,40 +213,16 @@ static void let_go(remote_t *r, const char *why, bool rf, uint64_t now)
     remote_look(r);
 }
 
-/* What the audio thread holds of what it took off the queue (engine.c: tx_held_ms(), in_stop_wait()): ms. What the sound
- * card has after that has the transmitter's tail. */
-static uint64_t held_ms(const remote_t *r)
-{
-    const audio_config_t *a = &r->cfg->audio;
-    int ms = (a->tx_normalize ? TXLEVEL_LOOK_MS + FRAME_MS : 0) + (a->output_delay_ms > 0 ? a->output_delay_ms : 0);
-    return ms ? (uint64_t)ms + 40 : 0;
-}
-
-/* Is the end of what was said out? What is queued goes first, one frame a period, and none before the carrier is up. */
-static bool through(remote_t *r, uint64_t now)
-{
-    if (radio_tx_pending(r->mgr, RADIO) > 0) r->up_at = now + held_ms(r);
-    return now >= r->up_at || now >= r->up_by;
-}
-
-static void key_up(remote_t *r, uint64_t now)
-{
-    if (r->ending) return;
-    r->ending = true;
-    r->up_at  = r->frames ? now + held_ms(r) : now;
-    r->up_by  = now + 1000 + held_ms(r) + (uint64_t)r->cfg->radios[RADIO].tx_delay_ms;
-}
-
 const char *remote_ptt(remote_t *r, uint16_t session, bool down)
 {
     session_t *s = find(r, session);
     uint64_t now = mono_ms();
     if (!s) return "no session";
     if (!down) {
-        if (r->holder == s) key_up(r, now);
+        if (r->holder == s) r->ending = true;   /* what was said is with the link already: nothing to wait for but the answer to this */
         return NULL;
     }
-    if (r->holder == s && !squelch(r)) {        /* down again before the end was out: the same over goes on */
+    if (r->holder == s && !squelch(r)) {        /* down again before that tick: the same over goes on */
         r->ending = false;
         r->last = now;
         return NULL;
@@ -306,8 +259,7 @@ void remote_frame(remote_t *r, uint16_t session, const uint8_t *p, size_t len)
     r->room -= FRAME_MS;
     r->last  = now;
     r->frames++;
-    engine_on_radio_rx(r->eng, opus, n, r->gen);
-    if (radio_push_tx_audio(r->mgr, RADIO, opus, n) != 0) r->lost++;
+    engine_on_radio_rx(r->eng, opus, n, r->gen);        /* to the link, and nowhere else: the transmitter gets none of it */
 }
 
 /* ---- what they hear ---- */
@@ -470,10 +422,9 @@ void remote_tick(remote_t *r, uint64_t now)
         if (squelch(r))                                                        let_go(r, "rf", true, now);
         else if (!engine_cos_open(r->eng))                                     let_go(r, "rf", false, now);     /* open and closed again */
         else if (engine_uses(r->eng) & (ENGINE_CLOSED | ENGINE_RETUNE))        let_go(r, "radio", false, now);
-        else if (r->ending) { if (through(r, now))                             let_go(r, NULL, false, now); }
+        else if (r->ending)                                                    let_go(r, NULL, false, now);
         else if (now - r->last > REMOTE_QUIET_MS)                              let_go(r, "quiet", false, now);
         else if (now - r->since > REMOTE_TALK_MS)                              let_go(r, "time", false, now);
-        if (r->holder) radio_ctcss_tx(r->mgr, RADIO, tone_now(r));             /* the selection can become another one */
     }
     remote_look(r);
 }

@@ -51,8 +51,8 @@ of its images; its design is [`REMOTEPTT.md`](REMOTEPTT.md).
   (the third row) is a separate step of the owner's, never Funnel. Through it,
   these stay unavailable: arming the internal parrot, Shut down… before signing in,
   and the output test unless `[audio] output_test = on`. A remote operator (§7.2)
-  who has signed in can key the transmitter that way: a browser gives a page its
-  microphone over HTTPS only.
+  who has signed in can talk on the selected link that way: a browser gives a page
+  its microphone over HTTPS only. That does not key the transmitter.
 - **Power: two different confirmations.** The daemon's `service` command (§7) is
   confirmed by a PTT keyup on the radio within 30 s and then runs
   `sudo -n systemctl …`, which needs a sudoers grant for the daemon's user; the
@@ -441,9 +441,10 @@ anything of speech can be made out from such readings; the pitch of a tone and w
 ### 7.2 A remote operator: to hear and to talk
 
 A phone or a computer stands in for a handheld (`src/remote.h`). Its operator hears the local radio and the network, and takes
-the key when the channel is free. While they hold it, their microphone goes to both: to the selected link, and out on the
-hotspot's own transmitter, as a local over does. They do not hear themselves. The page at `/app/` works this way, and any
-other program can: what it needs is in this file.
+the key when the channel is free. While they hold it, their microphone goes to the selected link only, as a local over does.
+It does not key the hotspot's transmitter and is not sent to it, so nobody near the hotspot hears it, and no other operator
+does. With nothing selected (parked) nobody hears it at all. What comes from the network is still repeated on the radio. The
+page at `/app/` works this way, and any other program can: what it needs is in this file.
 *Newer than 1.1.0. Tested offline only (`tests/radio/test_remote.c`, `tests/remote/run`), not on the air yet.*
 
 A session, one over and its end, as they go over the WebSocket (`→` from the client; `state`, `tx` and `over` events left out):
@@ -463,7 +464,7 @@ A session, one over and its end, as they go over the WebSocket (`→` from the c
 // key up, after the last frame
 → { "id": "3", "cmd": "ptt", "on": false }
 ← { "id": "3", "ok": true, "result": {} }
-← { "type": "ptt", "ts": 1798285050000, "session": 7, "granted": false, "owner": "none" }     // all of it is out, the channel is free
+← { "type": "ptt", "ts": 1798285050000, "session": 7, "granted": false, "owner": "none" }     // the over has ended, the channel is free
 
 // or the key-down is refused
 ← { "id": "2", "ok": false, "error": "busy: rf" }
@@ -493,8 +494,8 @@ ticket of the setup pages. Without one of them there is no session, and without 
 
 **The session.** With `"hear":false` it has no sound. There are four at a time in all, and one for each connection: a new
 `remote` first ends the one that this connection had, also when it is refused. `{"cmd":"remote","on":false}` ends it, and so do
-closing the connection and an `auth` that fails. A session that ends with the key down cuts off what is still on its way,
-and its client gets no `ptt` event for that: send the key-up first, and wait for `"granted":false`. `remote` is refused with
+closing the connection and an `auth` that fails. A session that ends with the key down ends the over as well, and its client
+gets no `ptt` event for that. `remote` is refused with
 `not allowed: sign in` (no login, and no ticket that is still good), `too many remote sessions already`, `only over a WebSocket`,
 `no radio` or `missing on`.
 
@@ -504,7 +505,7 @@ and its client gets no `ptt` event for that: send the key-up first, and wait for
 |---|---|
 | `busy: rf` | somebody is on the radio |
 | `busy: net` | a link is talking |
-| `busy: remote` | another operator has the key, or the end of what they said is still on its way out |
+| `busy: remote` | another operator has the key |
 | `busy: unit` | the hotspot itself is transmitting (an announcement, the output test), or has something to say |
 | `busy: radio` | the channel is being set, the receive level is being calibrated, or the unit is about to go down |
 | `busy: parrot` | the internal parrot is armed |
@@ -520,9 +521,10 @@ and its client gets no `ptt` event for that: send the key-up first, and wait for
   holding a button: that would put them on the air when they do not expect it.
 - **Before the answer nothing is taken.** Frames that arrive before the key is granted are dropped. The page at `/app/` keeps
   the last 100 ms and sends them after the answer, so that the first syllable is not lost.
-- **After a key-up** no more frames are taken, and what was sent is still played to its end. Until that is out the session
-  keeps the channel, and another key-down goes on with the same over. `"granted":false` says that it is over.
-- **For the rest of this API it is a local over**: `tx` says `rx` with `cos_open`, `over` says `out`. The Radio tab waits for
+- **After a key-up** no more frames are taken. What was sent before it has gone to the link by then, so the over ends at once:
+  `"granted":false` says so, and the channel is free. A key-down that arrives before that event goes on with the same over.
+- **For the rest of this API it is a local over**: `tx` says `rx` with `cos_open`, `over` says `out`, and a `meter` reading
+  says `carrier`, though there is none on the radio: the `owner` of the `ptt` event tells which it is. The Radio tab waits for
   it, as for anything that transmits. DTMF tones in it are sound, not commands. It would answer a call that rings, as a
   key on the radio does (no link makes one ring today, §9).
 
@@ -533,7 +535,7 @@ and its client gets no `ptt` event for that: send the key-up first, and wait for
 | 0 | `0xA7` |
 | 1 | `0x04` sound to the hotspot; `0x84` sound from it; `0x06` the key is still held (to the hotspot; the message ends after byte 7) |
 | 2 | 0, the radio |
-| 3 | from the hotspot, whose sound it is: 1 = the radio, 2 = a link, 4 = another operator, 0 = the hotspot itself (announcements, beeps). To the hotspot: 0 |
+| 3 | from the hotspot, whose sound it is: 1 = the radio, 2 = a link, 0 = the hotspot itself (announcements, beeps). 4 = another operator: what they say is not sent, so that can only be on the last frames of a transmission that ended as they took the key. To the hotspot: 0 |
 | 4–5 | the number of the frame, from 1, counted for each direction by itself; 0 comes after 65535 |
 | 6–7 | the session |
 | 8–9 | the length of the packet, 1 to 512 |
@@ -543,7 +545,7 @@ and its client gets no `ptt` event for that: send the key-up first, and wait for
   link as they are, so code them as the hotspot does: 16 kHz, 20 kbit/s, for speech (`OPUS_APPLICATION_VOIP`). Send one every
   20 ms. After a stall up to a second may come at once; what comes faster than that is dropped. A client that holds the key
   and has nothing to send says so with an `0x06`, at least every two seconds.
-- **From the hotspot**: what is on the channel, while there is something on it, and never what this session said itself. Sound
+- **From the hotspot**: what is on the channel, while there is something on it, and never what an operator says. Sound
   with a 1 in byte 3 is the receiver's, in the same packets that the links get. All other sound is what goes to the
   transmitter, coded once more, without the CTCSS tone and the data under the voice. These are two coders: give each a
   decoder of its own.

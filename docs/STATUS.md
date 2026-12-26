@@ -93,8 +93,8 @@ None of these was run for this note.
 - [ ] **DMR private call.** Once inbound private calls are built, test them with a
       partner station: ringing, answer, a group call, busy/timeout, two callers.
 - [ ] **Remote operator on the air.** Talk from `/app/` on a phone and on a computer
-      over private HTTPS, and listen on a second receiver and on the link
-      ([`TODO.md`](../TODO.md)).
+      over private HTTPS, and listen on the link, and on a second receiver that only
+      the answer is transmitted ([`TODO.md`](../TODO.md)).
 - [ ] **HDMI.** On a unit with the console, press a key on the local keyboard, and
       watch a cold boot from power-off through the logo to the console, on each
       Raspberry Pi model an image with the console is built for.

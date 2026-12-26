@@ -5,11 +5,12 @@
  * or an operator who came over the network. This is that last one, and what they hear.
  *
  * What an operator says comes in as the Opus that the links are given anyway (16 kHz, mono, 20 ms). It goes in where
- * the receiver's does (engine_on_radio_rx()), so it goes to the selected link as a local over does, and to the
- * transmitter (radio_push_tx_audio()), so that who is near the hotspot hears it too. For the engine it is a local over:
- * a squelch that is opened and closed here (engine_on_cos()). What an operator hears is what is on the channel: the
- * receiver's own Opus, as the links get it, and what goes to the transmitter, coded here once for all of them. Nobody
- * hears themselves.
+ * the receiver's does (engine_on_radio_rx()), so it goes to the selected link as a local over does, and nowhere else: it
+ * does not key the transmitter, and neither who is near the hotspot nor another operator hears it from here. For the
+ * engine it is a local over: a squelch that is opened and closed here (engine_on_cos()). The receiver is not muted
+ * meanwhile, so main.c keeps what it gives out of that over. What an operator hears is what is on the channel: the
+ * receiver's own Opus, as the links get it, and what goes to the transmitter, which is what the links and the hotspot
+ * itself say, coded here once for all of them.
  *
  * Who is signed in is for control.c to know, and the sockets are its: it opens a session here for who is, and only a
  * session can have the key. The messages are in docs/API.md, section 7.2.
@@ -62,8 +63,8 @@ void      remote_free(remote_t *r);         /* a key that is down is let go */
 uint16_t    remote_open(remote_t *r, bool hear);
 /* It is over, and its key with it. */
 void        remote_close(remote_t *r, uint16_t session);
-/* The key goes down or up. NULL: so it is; else why it could not go down. After an up the end of what was said is
- * still sent, and the channel is this operator's until it is. */
+/* The key goes down or up. NULL: so it is; else why it could not go down. After an up nothing more is taken, and the over
+ * ends with the next remote_tick(). */
 const char *remote_ptt(remote_t *r, uint16_t session, bool down);
 /* A binary frame came on the WebSocket of this session. What is not one of the above, is not of this session, or comes
  * while it has not the key, is nothing. */

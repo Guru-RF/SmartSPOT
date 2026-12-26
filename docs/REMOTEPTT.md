@@ -2,9 +2,10 @@
 
 **Status: built, over the control WebSocket (December 2026). The UDP transport is
 not built.** A **remote app** (phone / desktop) stands in for a handheld. It **hears**
-the local radio and the network. While its key is down, its microphone goes to
-**both**: into the selected network, and out on the local radio. It does not hear
-itself. The page at `/app/` (`web/app/`) works this way, and any other program can. The
+the local radio and the network. While its key is down, its microphone goes to the
+**selected link only**. That does not key the local radio, and nothing of it is sent
+there. What comes from the network is still repeated on the local radio. The page at
+`/app/` (`web/app/`) works this way, and any other program can. The
 messages, with an example of each, are in
 [`API.md` §7.2](API.md#72-a-remote-operator-to-hear-and-to-talk); this file is the model
 behind them. A client needs these two files and nothing else.
@@ -20,7 +21,7 @@ radio), and has not been tried on the air.
 | Section | What is built |
 |---|---|
 | §1 Opus on the wire | as described |
-| §2 one talker, and nobody hears themselves | as described |
+| §2 one talker, and nobody hears a remote app from the hotspot | as described |
 | §3 transport | the control WebSocket, for messages and sound. No UDP listener |
 | §3 authorization | the sign-in that is there already: the daemon's own login, or on the card image the unit's setup code and a ticket for each session. Who is not signed in neither hears nor keys |
 | §4 wire format | the header, with `TX_AUDIO`, `RX_AUDIO` and `KEEPALIVE`. The other messages are JSON on the same socket |
@@ -35,7 +36,8 @@ phone app; a browser can install the page.
 ### Using the remote page
 
 Sign in at `/app/` and press **Start**. Talking requires HTTPS or localhost.
-Wait for **On the air** before speaking.
+Wait for **On the air** before speaking. What you say goes to the selected link, and
+not out on the hotspot's radio. While the hotspot is parked nobody hears it.
 
 - **Hold** is the default. Keep the button pressed to talk and release it to stop.
   The page waits 180 ms for a stationary press so a swipe can start without keying.
@@ -53,11 +55,20 @@ the dashboard's Buttons tab. The selected destination is highlighted. A shortcut
 to another link stays disabled while locked, and an unavailable shortcut says why.
 
 The header, selection and meters stay above the scrolling controls. The S-meter
-always shows the radio's RX signal strength. The dBFS bar and spectrum show the
-hotspot's input (**RX**) until you ask for the key. From then through the end of
-your transmission they show **Mic**, measured on the same microphone stream that
-feeds the encoder. The display clears when the source changes or a reading is a
-second old. While visible, the page renews the [meter subscription](API.md#71-the-audio-meter-and-listening)
+always shows the radio's RX signal strength. The dBFS bar and spectrum show one of
+these, with its name beside the bar:
+
+- **RX**, the hotspot's input, while the radio has a carrier.
+- The selected channel by its name, such as **TG 9990**, while the radio has none. It
+  is measured on the sound that the page plays, about every 50 ms, so a page that is
+  muted or was not started shows nothing.
+- **Mic** from when you ask for the key through the end of your transmission. It is
+  measured in the same way, on the microphone stream that feeds the encoder.
+- Nothing while the radio has no carrier and the hotspot is parked. Without a carrier
+  the input has only the receiver's noise, and that is not shown.
+
+The display clears when the source changes or a reading is a second old. While
+visible, the page renews the [meter subscription](API.md#71-the-audio-meter-and-listening)
 every two seconds on the control WebSocket.
 
 ---
@@ -98,18 +109,19 @@ participant: the **local RF radio**, the **selected network(s)**, and **remote a
 1. **One talker at a time.** Whoever keys first owns the bus until they unkey.
 2. **Every participant hears the bus *except its own transmission*** (mix-minus — no
    echo, no doubling).
-3. A participant's audio is **relayed to the other two**:
+3. The radio's and the network's audio is **relayed to the other two**. A remote app's
+   goes to the network only:
 
 | Source talking | → local RF (SA818 TX) | → networks (`net_send_audio`) | → remote app (hear) |
 |---|---|---|---|
 | **local RF** (`ENG_RX`, `cos_open`) | — (it's transmitting on RF) | ✔ (today) | ✔ **(new)** |
 | **network** (`ENG_TX`) | ✔ (today) | — | ✔ **(new)** |
-| **remote app** (remote PTT) | ✔ **(new)** | ✔ **(new)** | — (no echo) |
+| **remote app** (remote PTT) | — (it does not key the SA818) | ✔ **(new)** | — (no echo, and no other app hears it) |
 
 The first two rows already exist (the daemon bridges RF↔network). The remote app adds:
 hearing the local RF user, hearing the network, **and** — when the remote transmits —
-being played out on local RF (so people near the hotspot hear the remote operator)
-**and** sent to the network, while **not** hearing itself.
+being sent to the network. It is **not** played out on local RF: people near the hotspot
+do not hear the remote operator, but still hear what the network says.
 
 This is exactly the existing half-duplex state machine (`src/engine.c`): network audio
 is dropped while `cos_open || ENG_ANNOUNCE || ENG_PARROT || ringing`
@@ -178,9 +190,10 @@ PTT_STATE  (0x85) daemon→app : { u8 granted; u8 owner }       // {"type":"ptt"
 BYE        (0x07) app→daemon : —                              // {"cmd":"remote","on":false}
 ```
 
-- `flags` source bits on `RX_AUDIO` tell the app whether it's hearing **local RF**,
-  the **network**, or **another remote** operator (never itself) — so the UI can label
-  the talker. No bit: the hotspot's own announcements and beeps.
+- `flags` source bits on `RX_AUDIO` tell the app whether it's hearing **local RF** or
+  the **network** — so the UI can label the talker. No bit: the hotspot's own
+  announcements and beeps. What a remote operator says is not sent to anybody here, so
+  `remote` can only be on the last frames of a transmission that ended as they keyed.
 - `seq` counts from 1 in each direction. On the WebSocket nothing is lost, and the app
   only says with it how far it is (`heard`). Over UDP it would let the app run a tiny
   jitter buffer + detect loss (Opus FEC covers 1 frame).
@@ -199,10 +212,10 @@ BYE        (0x07) app→daemon : —                              // {"cmd":"rem
      and buffers/drops its mic until a later `PTT_STATE{granted}`.
 3. App streams **`TX_AUDIO`** (one 20 ms Opus frame every 20 ms). The daemon feeds each
    frame in **exactly where RF's Opus enters** — `engine_on_radio_rx`-equivalent →
-   `net_send_audio` → **the backend transcodes Opus→network codec as today** — **and**
-   decodes it once to play on local RF (`radio_push_tx_audio`) so people on RF hear the
-   remote. (Generation-stamped per over, like the RF path, to drop a stale tail on a
-   fast re-key.)
+   `net_send_audio` → **the backend transcodes Opus→network codec as today**. It goes
+   nowhere else: the SA818 is not keyed, no CTCSS tone is set for it, and nothing is
+   queued to be transmitted. (Generation-stamped per over, like the RF path, to drop a
+   stale tail on a fast re-key.)
 4. App sends **`PTT_UP`** → daemon drops the virtual COS → `stop_tx` path (honouring the
    deferred talker-stop guard) → bus is free.
 
@@ -210,8 +223,8 @@ The app's mic capture must be **16 kHz mono**, encoded with the **same Opus para
 (§1). If the phone records at 48 kHz, resample to 16 k before encoding.
 
 *As built:* a press that is denied stays denied; nothing is granted later by itself, so
-that nobody is put on the air when they do not expect it. After `PTT_UP` what was sent
-goes out to its end before the virtual COS drops, and until then the bus is not free.
+that nobody is put on the air when they do not expect it. What was sent before `PTT_UP`
+is with the link by then, so the virtual COS drops at once and the bus is free.
 
 ---
 
@@ -226,8 +239,8 @@ per-session `opus_chan`:
   follow-ID mix, announce/roger-beep) — i.e. exactly what the SA818 radiates.
 - When a **local RF user is keyed** (`ENG_RX`, `cos_open`): tap the **captured RF mono**
   (`process_capture`) so the app hears the local operator.
-- When **this app is the uplink owner** (it's transmitting): **no `RX_AUDIO`** (or
-  silence) — mix-minus, no echo.
+- When **this app or another one is the uplink owner**: **no `RX_AUDIO`** — nothing of
+  that over is transmitted here, and there is no echo.
 - When idle: no frames (the app plays silence / comfort noise locally).
 
 Re-encoding the processed PCM to Opus (one `opus_chan_encode` per active 20 ms frame)
@@ -276,10 +289,14 @@ One uplink (`ENG_RX`/transmit) at a time, shared by RF + every remote session.
   sessions, the key and the sound. The sockets and the sign-in are `src/control.c`'s.
   All of it runs on the main thread, with no thread and no socket of its own.
 - **TX injection** needs no new entry into the engine. An operator's over goes in by
-  `engine_on_cos()` and `engine_on_radio_rx()`, as one of the receiver's does, and to
-  the transmitter by `radio_push_tx_audio()`. The engine asks one thing as an over
-  begins, `remote_over()`: which generation its audio has, and that it is let out
-  without a CTCSS tone and without the wait for a DTMF command.
+  `engine_on_cos()` and `engine_on_radio_rx()`, as one of the receiver's does. The
+  engine asks one thing as an over begins, `remote_over()`: which generation its audio
+  has, and that it is let out without a CTCSS tone and without the wait for a DTMF
+  command.
+- **The transmitter** is the engine's alone. `remote.c` neither keys it nor lets it go,
+  so a carrier for network traffic stays up when a key is taken away. Because nothing
+  is transmitted, the receiver is not muted during an operator's over: `main.c` keeps
+  its frames and DTMF digits from the engine until the key is up.
 - **RX tap:** the receiver's packets as `main.c` gives them to the engine, and the
   copies of what goes to the transmitter that the audio meter takes too
   (`audio_tap_t`), **gated on the mix-minus rule**: the session that has the key gets

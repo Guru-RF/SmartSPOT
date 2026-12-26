@@ -346,9 +346,10 @@ main('app_test', async () => {
   eq(asks(), [{ id: 'meter', cmd: 'meter', t: 1005 }], 'the visible page asks for meter readings using its own clock');
   const incoming = (extra = {}) => {
     const t = last(asks()).t;
-    ws.say({ type: 'meter', rate: 16000, t, dt: b.clock.now - t, in: { state: 'ok', rms_db: -15, bands: [-90, -45, 0] },
+    ws.say({ type: 'meter', rate: 16000, t, dt: b.clock.now - t, in: { state: 'ok', carrier: true, rms_db: -15, bands: [-90, -45, 0] },
              out: { state: 'ok', rms_db: -3, bands: [-10, -5] }, ...extra });
   };
+  const NOISE = { state: 'ok', carrier: false, rms_db: -48, bands: [-60, -50, -55] }, noise = () => incoming({ in: NOISE });      /* the receiver without a carrier */
   ws.say({ type: 'rssi', cos_open: true, rssi: 100 });
   incoming({ in: { state: 'none' } });
   eq(meter(), [13, 'S9+40 · 100', '— dBFS', '0%', 0], 'no input means empty even when the transmitter is active');
@@ -381,11 +382,59 @@ main('app_test', async () => {
   await b.voice(100); b.lift(); await b.voice(110); incoming();
   eq([b.el('ptt').dataset.state, b.text('audRead')], ['ending', '−6 dBFS'], 'still the microphone during the tail');
   await b.clock.run(150);
-  eq([b.text('audSide'), meter()], ['RX', empty], 'no microphone spectrum left after key-up');
-  incoming(); eq(b.text('audRead'), '−15 dBFS', 'the next received reading is shown');
+  eq([b.text('audSide'), meter()], ['TG 9990', empty], 'no microphone spectrum left after key-up');
+  incoming(); eq([b.text('audSide'), b.text('audRead')], ['RX', '−15 dBFS'], 'the next received reading is shown');
   b.slowKey = 0; await b.hold(); await b.voice(100); b.win.blur(); incoming(); await b.voice(80);
   eq([b.text('audSide'), b.text('audRead'), b.el('bands').kids.length], ['RX', '−15 dBFS', 3], 'late microphone frames after a drop cannot overwrite RX');
   ws.close(); await b.clock.run(10); eq(meter(), empty, 'socket loss clears the meter immediately');
+
+  T('the channel is shown while the radio is quiet');
+  b = browser({ signedIn: true }); await b.clock.run(50); ws = b.ws; b.W.bins = [-45, -90, -120];
+  const shows = () => [b.text('audSide'), b.text('audRead'), b.el('bands').kids.length], nothing = (name) => [name, '— dBFS', 0], played = ['TG 9990', '−20 dBFS', 86];
+  /* so long a sound of the hotspot, with the readings of its receiver meanwhile */
+  let seq = 0; const sound = async (ms, reading = noise, flags = 2) => { for (let i = 0; i < ms; i += 20) { ws.say(rx(ws.session, ++seq, flags, 10)); if (i % 60 === 0) reading(); await b.clock.run(20); } };
+  noise(); eq(shows(), nothing('TG 9990'), 'not started: nothing is played, and the noise of the receiver is not drawn for it');
+  await b.start(); await sound(400);
+  eq([shows(), b.el('bands').kids.slice(0, 3).map((e) => e.style.height)], [played, ['50%', '0%', '0%']], 'no carrier and a selection: what is played here of the channel, with its name');
+  ok(b.W.outputs[0].played.every((s) => last(s.goes) === 'the speaker' && s.buffer.d.every((v) => v === Math.fround(0.1))), 'and it is played as it came');
+  incoming(); eq(shows(), ['RX', '−15 dBFS', 3], 'a carrier: the receiver');
+  await sound(200, incoming); eq(shows(), ['RX', '−15 dBFS', 3], '... also while the end of the channel is still heard');
+  await sound(300, incoming, 1); eq(shows(), ['RX', '−15 dBFS', 3], '... as the hotspot measures it, and not as it is played here');
+  noise(); eq(shows(), nothing('TG 9990'), 'the carrier goes: nothing of the receiver is left');
+  await b.clock.run(300); await sound(400, noise, 1); eq(shows(), nothing('TG 9990'), 'what the receiver still gives is not the channel');
+  await sound(400); eq(shows(), played, 'the channel again');
+  for (let i = 0; i < 20; i++) { noise(); await b.clock.run(100); }
+  eq(shows(), nothing('TG 9990'), 'and when it is silent: nothing, and no noise in its place');
+
+  T('parked, with no carrier: an empty meter');
+  await sound(400); const parked = STATE(); parked.engine.selected = { slot: 1, network: 'svxlink', target: 0 }; ws.say(parked);
+  eq([b.text('sel'), shows()], ['Parked', nothing('RX')], 'cleared at once');
+  await sound(600); eq(shows(), nothing('RX'), 'neither the noise of the receiver nor anything else');
+  incoming(); eq(shows(), ['RX', '−15 dBFS', 3], 'a carrier is shown there too');
+  noise(); eq(shows(), nothing('RX'), 'and gone with it');
+
+  T('it has the name of the channel');
+  ws.say(b.state); await sound(400); eq(shows(), played, 'selected again');
+  ws.say({ type: 'follow', slot: 1, network: 'svxlink', target: 9991 }); eq(shows(), nothing('TG 9991'), 'another talkgroup: nothing of the one before');
+  await sound(400); eq(shows(), ['TG 9991', '−20 dBFS', 86], '... and then its own');
+  const dstar = STATE(); dstar.engine.selected = { slot: 2, network: 'dstar', target: 2 }; ws.say(dstar); await sound(400);
+  eq(shows(), ['Module B', '−20 dBFS', 86], 'a module of D-STAR');
+  ws.say(b.state); b.click('mute'); await sound(400); eq(shows(), nothing('TG 9990'), 'muted: nothing is played, so there is nothing to show'); b.click('mute');
+  await sound(400); b.hidden = true; b.doc.visibilitychange(); await sound(400); eq(meter(), empty, 'nor while the page is hidden'); b.hidden = false; b.doc.visibilitychange();
+
+  T('an operator who talks is no carrier');
+  await sound(400); ws.owner(false, 'remote'); incoming(); eq(shows(), played, 'another one has the key: the hotspot calls that a carrier, and the receiver has none');
+  ws.owner(false, 'none'); noise(); ws.owner(false, 'rf'); incoming(); eq(shows(), ['RX', '−15 dBFS', 3], 'somebody on the radio is one');
+  ws.owner(false, 'none'); noise(); await b.clock.run(300);
+  await b.hold(); await b.voice(100); incoming(); eq(shows(), ['Mic', '−6 dBFS', 86], 'this one: the microphone');
+  b.slowKey = 100; b.win.blur(); incoming(); eq(shows(), nothing('TG 9990'), 'let go because the page is left: the hotspot does not know it yet, and that is no carrier either');
+  await b.voice(200); b.slowKey = 0; noise(); await sound(400); eq(shows(), played, 'and then the channel');
+
+  T('without Opus here');
+  b = browser({ signedIn: true, secure: false, opus: false }); await b.start(); ws = b.ws; b.W.bins = [-45, -90, -120];
+  const pieces = async (side) => { for (let i = 0; i < 10; i++) { const p = new Uint8Array(8 + 1280), v = new DataView(p.buffer); p[0] = 1; p[1] = side; p[2] = 5; p[4] = i + 1; for (let k = 0; k < 640; k++) v.setInt16(8 + 2 * k, 3277, true); ws.say(p); noise(); await b.clock.run(40); } };
+  await pieces(1); eq(shows(), played, 'what goes out is the channel');
+  await b.clock.run(1500); await pieces(0); eq([b.W.outputs[0].played.length, shows()], [20, nothing('TG 9990')], 'what comes in is not');
 
   T('swipe and toggle');
   const local = {}, keys = () => b.cmds('ptt').map((m) => m.on);

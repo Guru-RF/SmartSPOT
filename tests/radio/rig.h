@@ -82,12 +82,16 @@ int rig_dac(rig_t *r, int16_t *to, int room);
 #ifdef CFG_CTCSS_TONES
 /* What the finder of sub-audible tones has measured in what came in on the left: ctcss_det_look(). */
 void rig_tone_look(rig_t *r, int *tone, float *level_db, float *snr_db);
+/* The sub-audible tone that goes under what is transmitted, as it was set last: 0 is none. */
+int  rig_tx_tone(rig_t *r);
 #endif
 /* Every period that goes to the sound card, as it goes there (left and right by turns); NULL: nobody listens. */
 extern void (*rig_heard)(const int16_t *lr, int frames);
 /* Every frame of Opus the receiver gave, right after the engine had it, as main.c gives it to the control port; NULL: nobody
  * hears the channel from there. */
 extern void (*rig_on_rx)(const uint8_t *opus, int len);
+/* Has somebody the key from the control port? Then the engine gets nothing of the receiver, as main.c has it; NULL: nobody. */
+extern bool (*rig_remote)(void);
 /* Every time the PTT line goes down (true) or up again, as it does; NULL: nobody asks. */
 extern void (*rig_on_ptt)(bool on);
 /* One period to the sound card and nothing else: what the audio thread does while the main thread hangs. */
