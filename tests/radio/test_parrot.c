@@ -115,6 +115,7 @@ static void begin(void)
 	snprintf(R.cfg.control.bind, sizeof R.cfg.control.bind, "127.0.0.1:%d", PORT);
 	ctl = control_new(&R.cfg, R.eng, R.audio);
 	if (!ctl) { t_log_dump(); exit(2); }
+	control_set_radio(ctl, R.mgr);                   /* somebody can talk from there, too */
 	radioctl_set_control(C, ctl);
 	for (int w = 0; w < WAYS; w++) port[w] = dashboard(w == PAGE);
 	run(NULL, 20);
@@ -196,7 +197,7 @@ static void features(void)
 
 /* ---- whatever is asked there, the parrot stays as it is ---- */
 static const char *const CMD[] = { "feature", "get_state", "level", "meter", "listen", "heard", "select", "park", "status", "lock", "mute", "module", "service",
-	"reconnect", "reset_cert", "set_aliases", "set_echolink_aliases", "get_config", "set_config", "parrot", "parrot on", "parrot off" };
+	"reconnect", "reset_cert", "set_aliases", "set_echolink_aliases", "get_config", "set_config", "remote", "ptt", "parrot", "parrot on", "parrot off" };
 #define N_CMD (sizeof CMD / sizeof CMD[0])
 
 /* Is every command that control.c knows in that list? One that comes later has to be asked here as well. */

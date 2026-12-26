@@ -172,13 +172,21 @@ def state(status):
     return backend, ""
 
 
-def asset(env, name):
-    """(bytes, content type) of one of the dashboard's files; None when it is not there or not one of them."""
-    more = MORE.fullmatch(name)
-    if name not in FILES and not more:
-        return None
-    file, kind = FILES.get(name) or (name, FILES["app.js" if more.group(1) == ".js" else "style.css"][1])
-    path = env.p(WEB_ROOT + "/" + file)
+def asset(env, name, files=FILES):      # pylint: disable=dangerous-default-value
+    """(bytes, content type) of one of the dashboard's files, or of another page's (apppage.FILES); None when it is not there or
+    not one of them. Beside the dashboard's own list, a script or a style sheet whose name matches MORE is one of them too: a
+    software update can bring a page that has more of them than this list."""
+    if files is FILES:
+        more = MORE.fullmatch(name)
+        if name not in FILES and not more:
+            return None
+        file, kind = FILES.get(name) or (name, FILES["app.js" if more.group(1) == ".js" else "style.css"][1])
+        path = env.p(WEB_ROOT + "/" + file)
+    else:
+        if name not in files:
+            return None
+        path = env.p(WEB_ROOT + "/" + files[name][0])
+        kind = files[name][1]
     try:
         if os.path.islink(path) or os.path.getsize(path) > MAX_FILE:
             return None

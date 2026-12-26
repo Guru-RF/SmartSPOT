@@ -22,8 +22,8 @@ IMAGE_DIR=$(dirname "$HERE")
 SRC=$(dirname "$IMAGE_DIR")
 # shellcheck source=../pins.conf
 . "$IMAGE_DIR/pins.conf"
-QUICK=(test_matrix test_units test_harness test_payload test_lanctl test_hdmiview test_bootline test_audiogate test_compliance test_gates test_autoband test_update)
-USER_SUITES=(test_harness test_units test_matrix test_payload test_lanctl test_cli test_portal test_lan test_dash test_links test_lookup test_apply test_radio test_defaults test_buttons test_retire test_power test_netinfo test_tailscale test_firstoff test_unitname test_hdmiview test_bootline test_hdmi test_audiogate test_compliance test_gates test_verifybuilt test_autoband test_update)
+QUICK=(test_matrix test_units test_harness test_payload test_lanctl test_hdmiview test_bootline test_audiogate test_compliance test_gates test_autoband test_update test_apppage)
+USER_SUITES=(test_harness test_units test_matrix test_payload test_lanctl test_cli test_portal test_lan test_dash test_apppage test_links test_lookup test_apply test_radio test_defaults test_buttons test_retire test_power test_netinfo test_tailscale test_firstoff test_unitname test_hdmiview test_bootline test_hdmi test_audiogate test_compliance test_gates test_verifybuilt test_autoband test_update)
 ROOT_SUITES=(test_system)
 status=0
 

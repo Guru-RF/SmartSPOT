@@ -37,6 +37,7 @@
 #include "config.h"
 #include "engine.h"
 #include "audio.h"   /* audio_t — live set_config of audio-thread knobs */
+#include "radio.h"
 
 #define CONTROL_MAX_CLIENTS 16
 
@@ -48,6 +49,10 @@ typedef struct control control_t;
  * installs the engine event callback. `audio` may be NULL (live audio set_config
  * then falls back to restart-required). */
 control_t *control_new(const config_t *cfg, engine_t *eng, audio_t *audio);
+
+/* The radio, for who talks from here in its place (remote.h, the commands "remote" and "ptt"): once, right after
+ * control_new(). Without it these two are refused. Borrows mgr (it must outlive c). No-op when c is NULL. */
+void control_set_radio(control_t *c, radio_mgr_t *mgr);
 
 /* The listening socket fd (poll for POLLIN), or -1 when disabled. */
 int control_listen_fd(const control_t *c);
@@ -79,12 +84,24 @@ void control_push_rssi(control_t *c, int radio_idx, int rssi, bool cos_open);
  * (saved links, apply.h). No-op when c is NULL. */
 void control_push_state(control_t *c);
 
-/* How long main.c may sleep for the sake of who looks at the audio meter or listens: ms, or -1 when nobody does. */
+/* How long main.c may sleep for the sake of who looks at the audio meter, listens, or is on the channel from here (remote.h):
+ * ms, or -1 when nobody does. */
 int control_wait_ms(const control_t *c, uint64_t now_ms);
 
 /* Somebody the setup pages know may start to listen, once and within ten seconds, on a WebSocket here that shows
  * this number (32 characters). false: there is no sound to listen to. Only radioctl.c calls this. */
 bool control_ticket(control_t *c, const char *id);
+
+/* The same for a remote session, in which one can talk as well: another ticket, and neither is good for the other.
+ * false: this program has none. Only radioctl.c calls this. */
+bool control_remote_ticket(control_t *c, const char *id);
+
+/* Does somebody who came in here have the channel just now? No when c is NULL. */
+bool control_remote_keyed(const control_t *c);
+
+/* One frame of what the receiver gave for the links, as the engine gets it: for who hears the channel from here. No-op
+ * when c is NULL. */
+void control_on_radio_rx(control_t *c, const uint8_t *opus, int len);
 
 /* Close every client + the listen socket and free all buffers. */
 void control_free(control_t *c);

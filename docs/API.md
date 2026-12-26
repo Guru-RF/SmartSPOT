@@ -9,9 +9,10 @@ Read [Entry points](#entry-points) first.
 The daemon side is configured by the **`[control]`** section (`enabled`, `bind`,
 `web_root`, `username`, `password`, `token` — `src/config.h`; the legacy
 `socket_path`/`tcp_compat`/`state_file` fields are still parsed for back-compat but
-are unused). Nothing here carries sound *to* the daemon: the remote-PTT audio path
-in [`REMOTEPTT.md`](REMOTEPTT.md) is a proposal with no listener. This file is
-**events + control + config**, and the receive-only meter and listening of §7.1.
+are unused). This file is **events + control + config**, the receive-only meter and
+listening of §7.1, and the remote operator of §7.2, who hears the channel and talks
+over the same WebSocket. That last one is newer than version 1.1.0 and is in none
+of its images; its design is [`REMOTEPTT.md`](REMOTEPTT.md).
 
 ---
 
@@ -19,8 +20,8 @@ in [`REMOTEPTT.md`](REMOTEPTT.md) is a proposal with no listener. This file is
 
 | Reader | Where | Who may do what |
 |---|---|---|
-| **Standalone daemon** (source install) | the control port: `[control] enabled = on` (default off), `bind` default `127.0.0.1:9999`; raw newline-JSON or WebSocket on the same port (§1). With `web_root` set, that port also serves the dashboard at `/` | The everyday commands of §7 work without signing in. `get_config`, `set_config`, `reconnect`, `reset_cert`, `service` and the alias commands need the daemon's own login (below), per connection |
-| **SD card image** | `http://<unit>/` on the local network, port 80 (the setup service). `/` leads to `/dashboard/` when the dashboard can be shown, else to `/setup/`; `/setup/` is always there | A guest gets the Monitor only: `GET /dashboard/monitor` and the coarser `GET /dashboard/meter`, with no control connection and no listening. Who signs in with the unit's setup code gets `/dashboard/ws` (passed on to the daemon's control port), the Links, Buttons, Radio and Update tabs, and the System page at `/setup/`. A guest's Update tab says which version runs, and nothing else |
+| **Standalone daemon** (source install) | the control port: `[control] enabled = on` (default off), `bind` default `127.0.0.1:9999`; raw newline-JSON or WebSocket on the same port (§1). With `web_root` set, that port also serves the dashboard at `/` and the remote page at `/app/` (§7.2) | The everyday commands of §7 work without signing in. `get_config`, `set_config`, `reconnect`, `reset_cert`, `service`, the alias commands, `listen` and `remote` need the daemon's own login (below), per connection |
+| **SD card image** | `http://<unit>/` on the local network, port 80 (the setup service). `/` leads to `/dashboard/` when the dashboard can be shown, else to `/setup/`; `/setup/` is always there | A guest gets the Monitor only: `GET /dashboard/monitor` and the coarser `GET /dashboard/meter`, with no control connection and no listening. Who signs in with the unit's setup code gets `/dashboard/ws` (passed on to the daemon's control port), the Links, Buttons, Radio and Update tabs, and the System page at `/setup/`. A guest's Update tab says which version runs, and nothing else. The remote page at `/app/` (§7.2) asks for the same code: a guest gets its files and nothing else |
 | **The same pages over a tailnet** (image, optional) | `https://<unit>.<tailnet>.ts.net/`: Tailscale Serve on 443, inside the tailnet only, to the setup service on `127.0.0.1:8443`. The owner switches it on, on the System page | The same setup-code sign-in; who the tailnet says is asking is not used. A few actions are local-network only (below) |
 
 - **Two ports, two programs.** On the card image the daemon's control port is
@@ -49,7 +50,9 @@ in [`REMOTEPTT.md`](REMOTEPTT.md) is a proposal with no listener. This file is
   switch on Tailscale SSH, share routes, use Funnel or carry audio. Private HTTPS
   (the third row) is a separate step of the owner's, never Funnel. Through it,
   these stay unavailable: arming the internal parrot, Shut down… before signing in,
-  and the output test unless `[audio] output_test = on`.
+  and the output test unless `[audio] output_test = on`. A remote operator (§7.2)
+  who has signed in can key the transmitter that way: a browser gives a page its
+  microphone over HTTPS only.
 - **Power: two different confirmations.** The daemon's `service` command (§7) is
   confirmed by a PTT keyup on the radio within 30 s and then runs
   `sudo -n systemctl …`, which needs a sudoers grant for the daemon's user; the
@@ -71,7 +74,7 @@ protocol over **two wire framings on the same port** — the server sniffs the f
 bytes of each connection and picks one:
 
 1. **Raw newline-JSON** — one JSON object per `\n`-terminated line, bidirectional.
-   Local helpers and the remote-PTT signalling connect this way (a socket, `nc`).
+   Local helpers connect this way (a socket, `nc`).
 2. **WebSocket** — if the connection opens with an HTTP `GET` request line the
    server completes an RFC 6455 handshake and then exchanges the same JSON as WS
    text frames. On a standalone install a browser dashboard connects directly:
@@ -111,18 +114,19 @@ operating commands below need no auth, do not bind this port to a network addres
 `/dashboard/ws`, `wss:` under HTTPS; anywhere else → `/` on the same host, as before).
 
 The protocol is identical on both framings; "send a message" / "receive a message"
-below means one JSON object (a WS text frame, or one `\n`-terminated line). One thing
-exists on a WebSocket only: the sound of `listen` (§7.1), in binary frames.
+below means one JSON object (a WS text frame, or one `\n`-terminated line). Two things
+exist on a WebSocket only, both with binary frames: the sound of `listen` (§7.1) and a
+remote session (§7.2).
 
 **Auth (two-tier):** the connection is **open** — `hello` + the state snapshot are sent
 immediately and the everyday **operating** commands (`get_state`, `select`, `park`,
 `status`, `lock`, `mute`, `module`, `feature`, `level` and `meter`)
 need no auth, so anyone who reaches the port can observe and switch talkgroups. Only the
 **privileged** commands — `get_config`, `set_config`, `service` (restart/reboot/poweroff),
-`reconnect`, `reset_cert` and the alias setters — require an elevated client (and `listen`,
-which a ticket of the setup pages allows as well: §7.1); they return
-`{"ok":false,"error":"auth required"}` otherwise. To elevate, send the `auth` message of
-[Entry points](#entry-points) at any time, with the fields `user` and `pass`
+`reconnect`, `reset_cert` and the alias setters — require an elevated client; they return
+`{"ok":false,"error":"auth required"}` otherwise. `listen` (§7.1) and `remote` (§7.2) require
+one too, or a ticket of the setup pages, and say `not allowed: sign in` otherwise. To elevate,
+send the `auth` message of [Entry points](#entry-points) at any time, with the fields `user` and `pass`
 (`[control] username`/`password`) or `token` (`[control] token`); it lasts for that
 connection. On a standalone install with `[control] web_root` set, the daemon serves the
 dashboard on the same port, so `http://<bind>/` is the whole app (the panel is open; a
@@ -202,6 +206,7 @@ All events have `type` + `ts`. Field set per type:
 | `rssi` | `radio, rssi, cos_open` | an answer of the radio module about the carrier that is there now, every 0.3 s while there is one; `-1, false` when the squelch closes |
 | `meter` | `t, dt, rate, band_hz, in, out` (§7.1; no `ts`) | The audio meter, every 50 ms for 5 s after a `meter` command, **only to the client that sent it** |
 | `listen` | `on` (false), `stream`, `why` | The daemon ended what this client listened to (§7.1; no `ts`) |
+| `ptt` | `session`, `granted` (bool), `owner` (`none\|rf\|net\|remote\|unit`), `why?` | Who has the channel, **only to a client with a remote session** (§7.2) |
 | `announce` | `text` | `announce_text()` (what was spoken) |
 | `config` | `section, key, value` | after a `set_config` |
 | `log` | `level, msg` | (optional) mirror of `log_info` for a log pane; the daemon does not send it |
@@ -304,7 +309,9 @@ thread; the reply is sent after it's applied). `slot` is the DTMF digit.
 | `level` | — | RX level as `level` events for the next 5 s (repeat to go on). It sets nothing. |
 | `meter` | `t?` (a whole number) | Level and spectrum of what is received and of what is transmitted, as `meter` events to this client for the next 5 s (repeat to go on). It sets nothing. §7.1 |
 | `listen` | `on`, `src` (`auto\|in\|out`), `ticket?` | **Auth or a ticket required, WebSocket only.** The sound of one of the two, or of the one that is of now, in binary frames, to the client. §7.1 |
-| `heard` | `stream, n` | No answer. Block `n` of that stream and all before it have arrived. §7.1 |
+| `remote` | `on`, `hear?`, `ticket?` | **Auth or a ticket required, WebSocket only.** Opens or ends this connection's session as a remote operator: the sound of the channel, and the right to the key. §7.2 |
+| `ptt` | `on` | **Only in a remote session.** The key goes down or up. §7.2 |
+| `heard` | `stream, n` or `session, seq` | No answer. Block `n` of that stream, or frame `seq` of that remote session, and all before it have arrived. §7.1, §7.2 |
 | `module` | `slot, module` (a letter `A`–`Z`) | D-STAR module switch (the same as `*<slot><code>#`, §10) |
 | `reconnect` | `slot` | **auth required.** Bounce that link's backend (stop+start on a detached thread → the link drops ~1–2 s and re-establishes). Reply `{"slot":N,"network":"…","reconnecting":true}`. Rejects a second bounce of the same link while one is in flight. |
 | `reset_cert` | `slot` | **auth required.** A SvxLink link that authenticates by certificate enrols a new one and reconnects. |
@@ -421,7 +428,7 @@ then by binary frames, each a block of 40 ms (the last one before the side turns
 - **No queue**: the client says what has arrived (`{"cmd":"heard","stream":7,"n":12}`); with 20 blocks (0.8 s) on their
   way nothing more is sent, and what was not sent is dropped. A client that says nothing for 3 s while blocks are on their
   way gets `{"type":"listen","on":false,"stream":7,"why":"…"}` and no more.
-- Neither command keys, routes, records or changes anything. There is no way to send sound *to* the daemon here.
+- Neither command keys, routes, records or changes anything. Sound goes *to* the daemon only in a remote session (§7.2).
 
 Behind the setup pages a guest gets `GET /dashboard/meter` instead: `{"v":1,"seq":12,"age":20,"next":250,"rate":16000,"in":{"state":
 "ok","carrier":false,"peak":-12,"rms":-15,"clip":false,"bands":[…]},"out":{"state":"idle"},"now":{"state":"idle","cos_open":false,
@@ -430,6 +437,130 @@ Behind the setup pages a guest gets `GET /dashboard/meter` instead: `{"v":1,"seq
 once for each. `now` is the state, the carrier and its level of this moment, as in `/dashboard/monitor`, which is asked for less
 often; it is missing while the hotspot program is away. No sample, no phase and no waveform is in it. (It was not tested whether
 anything of speech can be made out from such readings; the pitch of a tone and who talks when can.)
+
+### 7.2 A remote operator: to hear and to talk
+
+A phone or a computer in the place of the radio (`src/remote.h`). Its operator hears the channel, and takes the key when the
+channel is free. What they say goes to the selected link and out on the hotspot's own transmitter, as a local over does.
+The page at `/app/` works this way, and any other program can: what it needs is in this file.
+*Newer than 1.1.0. Tested offline only (`tests/radio/test_remote.c`, `tests/remote/run`), not on the air yet.*
+
+A session, one over and its end, as they go over the WebSocket (`→` from the client; `state`, `tx` and `over` events left out):
+
+```jsonc
+→ { "id": "1", "cmd": "remote", "on": true, "ticket": "<32 hex digits>" }     // no ticket after the daemon's own login
+← { "id": "1", "ok": true, "result": { "session": 7, "codec": "opus", "rate": 16000, "channels": 1,
+                                       "frame_ms": 20, "max_bytes": 512, "ahead": 100 } }
+← { "type": "ptt", "ts": 1798285048000, "session": 7, "granted": false, "owner": "none" }
+
+// key down
+→ { "id": "2", "cmd": "ptt", "on": true }
+← { "id": "2", "ok": true, "result": { "granted": true } }
+← { "type": "ptt", "ts": 1798285049000, "session": 7, "granted": true, "owner": "remote" }
+→ a7 04 00 00  01 00  07 00  34 00  <0x34 bytes of Opus>        // binary, one every 20 ms: frame 1, 2, 3 …
+
+// key up, after the last frame
+→ { "id": "3", "cmd": "ptt", "on": false }
+← { "id": "3", "ok": true, "result": {} }
+← { "type": "ptt", "ts": 1798285050000, "session": 7, "granted": false, "owner": "none" }     // all of it is out, the channel is free
+
+// or the key-down is refused
+← { "id": "2", "ok": false, "error": "busy: rf" }
+```
+
+**Signing in.** Hearing and talking both follow the rule of `listen` (§7.1): the connection needs the daemon's own login, or a
+ticket of the setup pages. Without one of them there is no session, and without a session there is no sound and no key.
+
+- *Standalone daemon*: connect to `ws://<bind>/`, send `auth` ([Entry points](#entry-points)), then `remote` without a `ticket`.
+- *Card image*, over `http://<unit>` or the private `https://<unit>.<tailnet>.ts.net`. `<unit>` is one of the unit's own names
+  or addresses; any other `Host` is refused. Forms are `application/x-www-form-urlencoded`.
+  1. `POST /app/signin` with `code=<the unit's setup code>`. The answer is `{"ok":true,"token":"…"}` and the cookie
+     `smartspot_setup`. Otherwise it is `{"ok":false,"error":"…"}` with 403 (the code is not right), 429 (too many tries from
+     this address: five at once, then one every ten seconds) or 503 (the unit did not answer).
+  2. `POST /dashboard/radio` with `token`, `op=remote` and `data={}`, and with that cookie. The answer is
+     `{"ok":true,"id":"<32 hex digits>"}`: the ticket. It is good for ten seconds, for one `remote` whatever comes of it, and for
+     nothing else: a ticket of `listen` opens no remote session, nor the other way round. 403 means signed out, so begin
+     again; 400 has an `error` that says why there is none now.
+  3. The WebSocket `/dashboard/ws`, with the cookie and with the header `Origin: <scheme>://<host>` of this same unit. Without
+     that header it is refused. The forms may leave it out; one that names another site is refused.
+  4. `remote` with the `ticket`.
+
+  `GET /dashboard/session` answers 204 while signed in and 401 after that. A sign-in belongs to the network address it came
+  from. It ends with `POST /logout` (with `token`), after half an hour without a request or an open WebSocket, after twelve
+  hours, or with a new setup code, and its WebSockets close then. There are eight sign-ins at most; one more takes the place
+  of the one that was quiet longest. Eight WebSockets can be open at a time, four of one sign-in.
+
+**The session.** With `"hear":false` it has no sound. There are four at a time in all, and one for each connection: a new
+`remote` first ends the one that this connection had, also when it is refused. `{"cmd":"remote","on":false}` ends it, and so do
+closing the connection and an `auth` that fails. A session that ends with the key down cuts off what is still on its way,
+and its client gets no `ptt` event for that: send the key-up first, and wait for `"granted":false`. `remote` is refused with
+`not allowed: sign in` (no login, and no ticket that is still good), `too many remote sessions already`, `only over a WebSocket`,
+`no radio` or `missing on`.
+
+**The key.** One talker at a time, and the radio comes first. A key-down is refused with one of these:
+
+| `error` | |
+|---|---|
+| `busy: rf` | somebody is on the radio |
+| `busy: net` | a link is talking |
+| `busy: remote` | another operator has the key, or the end of what they said is still on its way out |
+| `busy: unit` | the hotspot itself is transmitting (an announcement, the output test), or has something to say |
+| `busy: radio` | the channel is being set, the receive level is being calibrated, or the unit is about to go down |
+| `busy: parrot` | the internal parrot is armed |
+| `busy: tuning` | the input level is being set over DTMF (`tune_input`) |
+| `busy: power` | a `service` request waits for its confirmation. That takes a key on the radio itself: a remote one confirms nothing |
+| `no session: remote first` | this connection has no session (`not allowed: sign in` when it has no login either) |
+
+- **The `ptt` event** goes to every session when the channel changes hands. `granted`: this session has the key. `owner`:
+  `none`; `rf`, the radio; `net`, a link; `remote`, an operator, which can be this one; `unit`, the hotspot itself.
+- **The key can be taken away.** Then the event has a `why`: `rf`, the squelch opened; `radio`, the channel is being set or
+  closed; `quiet`, no good frame came for two seconds; `time`, the key was down for five minutes. Frames that come after
+  that are dropped. The key does not come back by itself. A client should not press again for an operator who is still
+  holding a button: that would put them on the air when they do not expect it.
+- **Before the answer nothing is taken.** Frames that arrive before the key is granted are dropped. The page at `/app/` keeps
+  the last 100 ms and sends them after the answer, so that the first syllable is not lost.
+- **After a key-up** no more frames are taken, and what was sent is still played to its end. Until that is out the session
+  keeps the channel, and another key-down goes on with the same over. `"granted":false` says that it is over.
+- **For the rest of this API it is a local over**: `tx` says `rx` with `cos_open`, `over` says `out`. The Radio tab waits for
+  it, as for anything that transmits. DTMF tones in it are sound, not commands. It would answer a call that rings, as a
+  key on the radio does (no link makes one ring today, §9).
+
+**The frames.** One frame is one binary WebSocket message, not in fragments. Numbers of two bytes have the low byte first.
+
+| bytes | |
+|---|---|
+| 0 | `0xA7` |
+| 1 | `0x04` sound to the hotspot; `0x84` sound from it; `0x06` the key is still held (to the hotspot; the message ends after byte 7) |
+| 2 | 0, the radio |
+| 3 | from the hotspot, whose sound it is: 1 = the radio, 2 = a link, 4 = another operator, 0 = the hotspot itself (announcements, beeps). To the hotspot: 0 |
+| 4–5 | the number of the frame, from 1, counted for each direction by itself; 0 comes after 65535 |
+| 6–7 | the session |
+| 8–9 | the length of the packet, 1 to 512 |
+| 10… | one Opus packet |
+
+- **To the hotspot**: Opus, mono, 20 ms in each packet. Any other length is dropped, and so is stereo. The packets go to the
+  link as they are, so code them as the hotspot does: 16 kHz, 20 kbit/s, for speech (`OPUS_APPLICATION_VOIP`). Send one every
+  20 ms. After a stall up to a second may come at once; what comes faster than that is dropped. A client that holds the key
+  and has nothing to send says so with an `0x06`, at least every two seconds.
+- **From the hotspot**: what is on the channel, while there is something on it, and never what this session said itself. Sound
+  with a 1 in byte 3 is the receiver's, in the same packets that the links get. All other sound is what goes to the
+  transmitter, coded once more, without the CTCSS tone and the data under the voice. These are two coders: give each a
+  decoder of its own.
+- **It is not evenly spaced.** When somebody begins to speak on the radio, up to a second of sound that the voice gate held
+  back arrives faster than it is heard. Play from a queue, and skip silence until the queue has caught up.
+- **`heard`** says how far a client is: `{"cmd":"heard","session":7,"seq":120}`, without an answer; every tenth frame is enough.
+  With `ahead` frames (100: two seconds) on their way nothing more is sent, and what was not sent then is never sent.
+
+**The link, the talkgroup and the channel** are those of the dashboard: `select`, `module` and `park` (§7) with the `links` of the
+snapshot. On the card image the channel is `op=channel` of §11, which sets the radio at once. On a standalone daemon it is
+`set_config` of `radio` (§9) with `freq_rx`, `freq_tx` and `bandwidth`, which takes a restart.
+
+**The page** is served at `/app/` by the standalone daemon (with `web_root` set) and by the card image. Its files are for anybody
+who reaches them; it does nothing before its sign-in. With its manifest and service worker a phone or a computer can install
+it. The worker keeps the page's own files and nothing that the hotspot answers. A browser gives a page the microphone, and
+lets it be installed, over HTTPS or on `localhost` only: on the card that is Private HTTPS ([Entry points](#entry-points)). Over
+plain HTTP the page listens (§7.1) and works the hotspot, and says why it cannot talk. To talk, the browser also has to code
+Opus itself (WebCodecs).
 
 ---
 
@@ -487,7 +618,9 @@ defensively around them (open work is in [`TODO.md`](../TODO.md)):
   type (secrets redacted). Unknown section/key → `{"ok":false,"error":"unknown key"}`.
 - **`get_config`** returns `node`/`audio`/`control`/`radio` plus a **`networks`** object
   (per enabled backend, secrets never included) and a **`slots`** array
-  (`[{slot,target,priority}]`) that drive the **Links** tab.
+  (`[{slot,target,priority}]`) that drive the **Links** tab. `radio` says what the channel may
+  be set to: `min_hz` and `max_hz`, and with `own_limits: true` those are the owner's
+  (`freq_min`, `freq_max`), else the amateur band's.
 - **`call` event** has the shape `event` ∈ `ringing`/`answered`/`ended`/`rejected`,
   with `caller` (from the ring) and `cause` (on reject), and the snapshot has
   `call.ringing`/`call.in_call`. Only `rejected` is produced today (an AllStar or
@@ -515,7 +648,8 @@ defensively around them (open work is in [`TODO.md`](../TODO.md)):
 - **Still thin:** a non-svxlink `link` `label` may be empty. `select`/`link` carry the
   configured label.
 - **Inbound frame cap:** raw lines and WS frames are bounded by `CONTROL_RX_CAP`
-  (~4 KB); commands are tiny so this is not a practical limit. **Server→client**
+  (~4 KB); commands are tiny and a frame of sound (§7.2) is 522 bytes at most, so this is not a
+  practical limit. Each message is one WS frame: a fragmented one ends the connection. **Server→client**
   payloads (e.g. the state snapshot) are unbounded and sized to fit.
 - **Heartbeat:** the server sends a WS-protocol ping (browsers auto-pong) **and** an
   app-level `{"type":"ping"}`; an idle client is reaped after 120 s. A custom
@@ -578,9 +712,25 @@ the page's token changes it. The setup controller asks the daemon on
 `/run/smartspotd/radio.sock` (root only; `src/radioctl.h` lists each word and what
 it waits for). The operations are `channel`, `level`, `squelch`, `smeter`, the
 output test (`test-start`, `test-keep`, `test-stop`), the input calibration
-(`cal-start`, `cal-keep`, `cal-stop`), `listen` (a ticket for §7.1), `parrot` and
-`defaults`. Through the HTTPS frontend the parrot cannot be armed,
-and the output test is offered only when `[audio] output_test = on`.
+(`cal-start`, `cal-keep`, `cal-stop`), `listen` (a ticket for §7.1), `remote` (a
+ticket for §7.2), `parrot` and `defaults`. Through the HTTPS frontend the parrot
+cannot be armed, and the output test is offered only when `[audio] output_test = on`.
+
+A `POST` is a form with the fields `op`, `data` (JSON) and `token`. The answer is JSON:
+`{"ok":true,…}`, or `{"ok":false,"error":"…"}` with a sentence for people. The channel:
+
+```jsonc
+// GET /dashboard/radio (of "radio", what the channel is about)
+{ "ok": true, "token": "…", "radio": { "rx_hz": 434925000, "tx_hz": 434925000, "wide": false, "tx_tone": "88.5",
+    "min_hz": 430000000, "max_hz": 440000000, "own_limits": false, "band": "uhf", … }, … }
+// POST op=channel: all four, frequencies as text in MHz
+{ "rx": "433.4500", "tx": "433.4500", "wide": false, "tone": "88.5" }
+→ { "ok": true, "changed": true, "read_back": true, "output_followed": true }
+```
+
+Both frequencies are multiples of 6.25 kHz from `min_hz` to `max_hz`, and `tone` is the
+`tx_tone` that is there, unless it is meant to change. The radio is on the new channel at once
+and after a restart; every connection to the control port gets a new `state`.
 
 ### 11.0 The CTCSS tab
 

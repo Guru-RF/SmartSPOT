@@ -55,6 +55,13 @@ and may do nothing:
         the software update and the system update, one step at a time. A guest
         who asks there is told which version runs, and nothing more.
 
+        /app/ is one more page of the same kind (apppage.py): the hotspot from a
+        phone or a computer, with its microphone and speaker in the place of a
+        radio. Its files are for anybody there; to hear, to talk and to change
+        something it signs in with the same setup code (POST /app/signin, the
+        sign-in of /login for a page that stays where it is) and then has the
+        dashboard's own ways: /dashboard/ws and /dashboard/radio.
+
         /dashboard/lookup, a POST in the same way: the Links tab's address
         lookup, when the owner has chosen a service for it in setup.conf
         (lookup.py). It is asked from here, by this user, and is the one
@@ -114,7 +121,7 @@ import threading
 import time
 import urllib.parse
 
-from . import dash, lookup, radio, update
+from . import apppage, dash, lookup, radio, update
 from .daemon import ask
 from .env import Env
 from . import powerpage, tailpage
@@ -131,7 +138,8 @@ POLL = 2                        # s between two looks at lan.conf
 READY_AGE = 2.0                 # s one look at whether the dashboard is ready counts for
 MAX_TUNNELS = (8, 4)            # dashboard WebSockets passed on at once: in all, and of one session
 TITLE = "SmartSPOT setup"
-SETUP, DASH = "/setup/", "/dashboard/"
+SETUP, DASH, APP = "/setup/", "/dashboard/", "/app/"
+TOO_MANY = "Too many tries from this address: wait a minute."
 PARROT_HERE = ("The internal parrot is armed from the local network only, not through the HTTPS frontend: "
                "it keys this unit's transmitter when somebody talks into it")
 RESTORING = "Restoring the radio defaults is under way already, from this page or another one: wait for that"
@@ -685,12 +693,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/":
             # The one entry: the dashboard when it can be shown, else the setup page. For now, not for good.
             return self._send(302, b"", extra=(("Location", DASH if sh.look()[0] else SETUP),))
-        if path in ("/setup", "/dashboard"):
+        if path in ("/setup", "/dashboard", "/app"):
             return self._send(308, b"", extra=(("Location", path + "/"),))
         who = self.client_address[0]
         sess = self._session()
         if path.startswith(DASH):
             return self._dashboard(path[len(DASH):], sess, who)
+        if path.startswith(APP):
+            got = dash.asset(srv.env, path[len(APP):], apppage.FILES)
+            if got is None:
+                return self._send(404, b"")
+            return self._send(200, got[0], got[1], csp=apppage.csp(self._origin().split("//", 1)[1]))
         if path == powerpage.QUESTION:
             return self._question(sess)
         if path == powerpage.OFF:
@@ -881,6 +894,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         lan = srv.kind == "lan"
         if path in powerpage.OFF_FORMS:         # before signing in, with tokens of its own
             return self._off(path, f)
+        if lan and path == APP + "signin":      # this is the sign-in: there is no session yet to have a token of
+            return self._app_signin(get("code"))
         sess = self._session() if lan else None
         if lan and path == "/login":
             want = srv.shared.token
@@ -1353,7 +1368,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             d = None
         keys = {"channel": ["rx", "tone", "tx", "wide"], "level": ["value", "which"], "squelch": ["level", "was"], "smeter": ["profile"],
                 "test-start": ["mode", "ready"], "test-keep": ["id"], "test-stop": [],
-                "cal-start": [], "cal-keep": ["id"], "cal-stop": ["id"], "listen": [], "parrot": ["on"], "defaults": ["profile", "was"],
+                "cal-start": [], "cal-keep": ["id"], "cal-stop": ["id"], "listen": [], "remote": [], "parrot": ["on"], "defaults": ["profile", "was"],
                 "ctcss": ["announce", "announce_follow", "announce_tone", "entries", "map"]}.get(op)
         if op == "ctcss" and isinstance(d, dict):
             d.setdefault("announce_follow", False)                         # a page opened before this option
@@ -1388,7 +1403,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             sess["cal"] = ans["id"]
             if not self.server.shared.alive(sess):
                 ask(self.server.env, {"op": "radio-cal", "do": "stop", "id": ans["id"]}, 10)
-        if op == "listen" and not self.server.shared.alive(sess):           # the ticket is given to nobody and runs out by itself
+        if op in ("listen", "remote") and not self.server.shared.alive(sess):      # the ticket is given to nobody and runs out by itself
             return self._json(400, {"ok": False, "error": "You are signed out"})
         if ans is None:
             return self._json(503, {"ok": False, "error": "The unit did not answer. Try again in a moment."})
@@ -1398,11 +1413,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                               "phase", "measure_ms", "voice_ms", "need_ms", "downs", "why", "stuck", "from", "to", "unit", "from_db", "to_db", "loud_db",
                                               "input", "output") if k in ans})
 
+    def _signed(self, sid):
+        """The header that makes a browser somebody who has signed in."""
+        return ("Set-Cookie", "%s=%s; Path=/; HttpOnly; SameSite=Strict%s" % (COOKIE, sid, "; Secure" if self.server.front else ""))
+
+    def _app_signin(self, code):
+        """POST /app/signin: the setup code, as _login() has it, and the same session. The answer is for a page that stays where
+        it is, or for a program (docs/API.md): {"ok": true, "token": what each change is sent with}, or why not."""
+        srv, sh, who = self.server, self.server.shared, self.client_address[0]
+        if not sh.may_try(who):
+            return self._json(429, {"ok": False, "error": TOO_MANY})
+        ans = ask(srv.env, {"op": "claim-check", "code": code[:128]}, 10)
+        if ans is None:
+            return self._json(503, {"ok": False, "error": "The unit did not answer. Try again in a moment."})
+        if not ans.get("ok"):
+            return self._json(403, {"ok": False, "error": clean(ans.get("error", "That did not work."), 300)})
+        sid = sh.sign_in(who)
+        sess = sh.session(sid, who)
+        if sess is None:                        # the setup code was changed at this very moment
+            return self._json(503, {"ok": False, "error": "The unit did not answer. Try again in a moment."})
+        return self._send(200, json.dumps({"ok": True, "token": sess["csrf"]}, separators=(",", ":")).encode("utf-8"), "application/json",
+                          extra=(self._signed(sid),))
+
     def _login(self, code, where):
         srv, sh, who = self.server, self.server.shared, self.client_address[0]
         back = DASH + "signin" if where == DASH else SETUP      # where the code is asked again when it was not right
         if not sh.may_try(who):
-            sh.put_flash(who, ("err", "Too many tries from this address: wait a minute."))
+            sh.put_flash(who, ("err", TOO_MANY))
             return self._redirect(303, where=back)
         ans = ask(srv.env, {"op": "claim-check", "code": code[:128]}, 10)
         if ans is None:
@@ -1410,9 +1447,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif not ans.get("ok"):
             sh.put_flash(who, ("err", clean(ans.get("error", "That did not work."), 300)))
         else:
-            sid = sh.sign_in(who)
-            return self._redirect(303, where=where, extra=(("Set-Cookie", "%s=%s; Path=/; HttpOnly; SameSite=Strict%s" % (
-                COOKIE, sid, "; Secure" if srv.front else "")),))
+            return self._redirect(303, where=where, extra=(self._signed(sh.sign_in(who)),))
         self._redirect(303, where=back)
 
 

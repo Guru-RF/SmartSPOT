@@ -20,6 +20,7 @@
 #include "meter.h"
 #include "util.h"   /* mono_ms() — not used for ts (see note) */
 #include "command.h"
+#include "remote.h"
 #include "tg.h"     /* tg_parse_list() for monitor arrays */
 #include "sa818.h"  /* CTCSS parse/str for the [radio] set_config */
 
@@ -54,6 +55,7 @@
 /* 1. types                                                            */
 
 #define CONTROL_RX_CAP     4096
+#define RX_ROUNDS          4                /* so often that is read full for one client in one turn */
 #define LEVEL_LOOK_MS      5000             /* RX level events after one "level" command */
 #define LEVEL_EVERY_MS     150
 #define METER_LOOK_MS      5000             /* the audio meter, after one "meter" command  */
@@ -88,6 +90,7 @@ typedef struct {
 
 typedef struct {
     int      fd;
+    uint16_t remote;         /* the remote session on this WebSocket (remote.h); 0: none */
     bool     ws;             /* WebSocket framing (else raw line JSON)           */
     bool     ws_handshaking; /* still consuming the HTTP upgrade request         */
     bool     authed;         /* elevated (admin): may run config/power commands  */
@@ -110,6 +113,7 @@ struct control {
     const config_t *cfg;     /* borrowed */
     engine_t       *eng;     /* borrowed */
     audio_t        *audio;   /* borrowed; NULL ok (set_config audio-knob live path) */
+    remote_t       *remote;  /* who talks and hears from here; NULL: nobody can  */
     int             lfd;     /* listen fd, or -1 */
     cclient         cl[CONTROL_MAX_CLIENTS];
     int             n;
@@ -130,7 +134,7 @@ struct control {
     meter_t        *meter[2];       /* in, out; made when somebody looks for the first time */
     uint64_t        meter_at;       /* the last reading */
     unsigned        streams;
-    struct { char id[33]; uint64_t until; } ticket[TICKETS];
+    struct { char id[33]; uint64_t until; bool remote; } ticket[TICKETS];
 };
 
 /* ------------------------------------------------------------------ */
@@ -393,10 +397,19 @@ static void broadcast_json(control_t *c, const char *json)
     }
 }
 
+static void remote_end(control_t *c, cclient *cl);
+
 /* Remove every dead client: close fd, free tx, compact the array. Safe to call
  * any time (lookups elsewhere are by fd). */
 static void reap_dead(control_t *c)
 {
+    /* First what hangs on them: a key that is down is let go. The others are told of that, and one of them can turn out
+     * to be too slow then: from the start again. */
+    for (int i = 0; i < c->n; i++)
+        if (c->cl[i].dead && c->cl[i].remote) {
+            remote_end(c, &c->cl[i]);
+            i = -1;
+        }
     int w = 0;
     for (int i = 0; i < c->n; i++) {
         if (c->cl[i].dead) {
@@ -577,25 +590,29 @@ static void reply_err(cclient *cl, const char *id, const char *reason)
 /* ---- who may listen ----
  * To look is free here; to listen is not. The unit's setup pages, which know who is signed in, leave a ticket on the
  * Radio page's socket (radioctl.c) that is good for one start within TICKET_MS, and give its number to that page only. A
- * client that logged in here (`auth`) needs none. */
+ * client that logged in here (`auth`) needs none. To talk as well (`remote`) takes a ticket of its own kind: one for
+ * listening does not open that. */
 
-bool control_ticket(control_t *c, const char *id)
+static bool ticket_put(control_t *c, const char *id, bool remote)
 {
-    if (!c || !c->audio || strlen(id) != 32) return false;
+    if (strlen(id) != 32) return false;
     int at = 0;
     for (int i = 1; i < TICKETS; i++) if (c->ticket[i].until < c->ticket[at].until) at = i;   /* a free one, or the oldest */
     memcpy(c->ticket[at].id, id, 33);
-    c->ticket[at].until = mono_ms() + TICKET_MS;
+    c->ticket[at].until  = mono_ms() + TICKET_MS;
+    c->ticket[at].remote = remote;
     return true;
 }
+bool control_ticket(control_t *c, const char *id)        { return c && c->audio && ticket_put(c, id, false); }
+bool control_remote_ticket(control_t *c, const char *id) { return c && c->remote && ticket_put(c, id, true); }
 
 /* Is this one of them? Then that was its one time. */
-static bool ticket_take(control_t *c, const char *id)
+static bool ticket_take(control_t *c, const char *id, bool remote)
 {
     bool good = false;
     uint64_t now = mono_ms();
     for (int i = 0; i < TICKETS && strlen(id) == 32; i++)
-        if (now < c->ticket[i].until && ct_memcmp(c->ticket[i].id, id, 32) == 0) {
+        if (now < c->ticket[i].until && c->ticket[i].remote == remote && ct_memcmp(c->ticket[i].id, id, 32) == 0) {
             c->ticket[i].until = 0;
             good = true;
         }
@@ -615,11 +632,11 @@ static void do_listen(control_t *c, cclient *cl, const char *buf, const char *id
     int n = 0;
     for (int i = 0; i < c->n; i++) n += !c->cl[i].dead && c->cl[i].listen.on;
     int which = !strcmp(src, "in") ? LISTEN_IN : !strcmp(src, "out") ? LISTEN_OUT : !strcmp(src, "auto") ? LISTEN_AUTO : -1;
-    const char *why = which < 0                               ? "missing src"
-                    : !c->audio                               ? "no audio"
-                    : !cl->ws                                 ? "only over a WebSocket"
-                    : !cl->authed && !ticket_take(c, ticket)  ? "not allowed: sign in"
-                    : n >= LISTEN_MAX                         ? "too many listen already" : NULL;
+    const char *why = which < 0                                     ? "missing src"
+                    : !c->audio                                     ? "no audio"
+                    : !cl->ws                                       ? "only over a WebSocket"
+                    : !cl->authed && !ticket_take(c, ticket, false) ? "not allowed: sign in"
+                    : n >= LISTEN_MAX                               ? "too many listen already" : NULL;
     if (why) { reply_err(cl, id, why); return; }
     c->streams = c->streams % 0xFFFF + 1;
     cl->listen = (listen_t){ .on = true, .src = which, .stream = c->streams };
@@ -627,11 +644,85 @@ static void do_listen(control_t *c, cclient *cl, const char *buf, const char *id
     reply_ok(cl, id, res);
 }
 
-/* heard {stream, n}: block n and all before it are there. No more than LISTEN_AHEAD are ever on their way. */
-static void do_heard(cclient *cl, const char *buf)
+/* ---- who is on the channel from here (remote.h; docs/API.md, 7.2) ----
+ * The sessions, the key and the sound are remote.c's. Here is who may have one, on which WebSocket it is, and the way
+ * to that: every session is found by its number, never by a pointer into c->cl[]. */
+
+static cclient *remote_client(control_t *c, uint16_t session)
+{
+    for (int i = 0; session && i < c->n; i++)
+        if (c->cl[i].remote == session && !c->cl[i].dead) return &c->cl[i];
+    return NULL;
+}
+static void remote_text(void *to, uint16_t session, const char *json)
+{
+    cclient *cl = remote_client(to, session);
+    if (cl) ctrl_send_json(cl, json);
+}
+static void remote_binary(void *to, uint16_t session, const uint8_t *frame, size_t len)
+{
+    cclient *cl = remote_client(to, session);
+    if (cl) ws_send_frame(cl, 2, frame, len);
+}
+
+void control_set_radio(control_t *c, radio_mgr_t *mgr)
+{
+    const remote_out_t out = { c, remote_text, remote_binary };
+    if (c && !c->remote) c->remote = remote_new(c->cfg, c->eng, mgr, &out);
+}
+bool control_remote_keyed(const control_t *c) { return c && remote_keyed(c->remote); }
+void control_on_radio_rx(control_t *c, const uint8_t *opus, int len) { if (c) remote_rx(c->remote, opus, len); }
+
+static void remote_end(control_t *c, cclient *cl)
+{
+    uint16_t session = cl->remote;
+    cl->remote = 0;                 /* whatever comes of it, this client is told no more of it */
+    remote_close(c->remote, session);
+}
+
+/* remote {on, hear?, ticket?}: whatever comes of it, the session that this client had before is over first. */
+static void do_remote(control_t *c, cclient *cl, const char *buf, const char *id)
+{
+    bool on = false, hear = true;
+    char ticket[40] = "", res[160];
+    if (!json_get_bool(buf, "on", &on)) { reply_err(cl, id, "missing on"); return; }
+    remote_end(c, cl);
+    if (!on) { reply_ok(cl, id, "{}"); return; }
+    json_get_bool(buf, "hear", &hear);
+    json_get_str(buf, "ticket", ticket, sizeof ticket);
+    const char *why = !c->remote                                   ? "no radio"
+                    : !cl->ws                                      ? "only over a WebSocket"
+                    : !cl->authed && !ticket_take(c, ticket, true) ? "not allowed: sign in"
+                    : !(cl->remote = remote_open(c->remote, hear)) ? "too many remote sessions already" : NULL;
+    if (why) { reply_err(cl, id, why); return; }
+    snprintf(res, sizeof res, "{\"session\":%u,\"codec\":\"opus\",\"rate\":16000,\"channels\":1,\"frame_ms\":20,"
+             "\"max_bytes\":%d,\"ahead\":%d}", cl->remote, AH_MAX_OPUS, REMOTE_AHEAD);
+    reply_ok(cl, id, res);
+    remote_look(c->remote);         /* and who has the channel now */
+}
+
+/* ptt {on}: only on the WebSocket of a session, and only who is signed in has one. */
+static void do_ptt(control_t *c, cclient *cl, const char *buf, const char *id)
+{
+    bool on = false;
+    const char *why = !json_get_bool(buf, "on", &on) ? "missing on"
+                    : !cl->remote                    ? (cl->authed ? "no session: remote first" : "not allowed: sign in")
+                    : remote_ptt(c->remote, cl->remote, on);
+    if (why) reply_err(cl, id, why);
+    else     reply_ok(cl, id, on ? "{\"granted\":true}" : "{}");
+    remote_look(c->remote);
+}
+
+/* heard {stream, n}: block n and all before it are there. No more than LISTEN_AHEAD are ever on their way.
+ * heard {session, seq}: the same of what a remote session hears. */
+static void do_heard(control_t *c, cclient *cl, const char *buf)
 {
     uint32_t stream = 0, n = 0;
     listen_t *l = &cl->listen;
+    if (cl->remote && json_get_u32(buf, "session", &stream) && json_get_u32(buf, "seq", &n)) {
+        if (stream == cl->remote && n <= 0xFFFF) remote_heard(c->remote, cl->remote, (uint16_t)n);
+        return;
+    }
     if (!l->on || !json_get_u32(buf, "stream", &stream) || !json_get_u32(buf, "n", &n) || stream != l->stream ||
         n - l->heard > l->sent - l->heard)          /* none that was not sent */
         return;
@@ -704,12 +795,16 @@ static void build_config(control_t *c, const char *section, char *out, size_t ca
             oo += (size_t)snprintf(opts + oo, sizeof opts - oo, "%s\"%s\"", oo ? "," : "", s);
         }
         const char *bands = r->band == BAND_VHF ? "vhf" : r->band == BAND_UHF ? "uhf" : "auto";
+        uint32_t lo, hi;
+        config_radio_bounds(r, &lo, &hi);           /* what the Radio page may set, and the dial of /app/ */
         snprintf(radiobuf, sizeof radiobuf,
                  "\"radio\":{\"freq_rx\":\"%.4f\",\"freq_tx\":\"%.4f\",\"band\":\"%s\","
+                 "\"min_hz\":%u,\"max_hz\":%u,\"own_limits\":%s,"
                  "\"bandwidth\":\"%s\",\"ctcss_rx\":\"%s\",\"ctcss_tx\":\"%s\","
                  "\"smeter_notenna2\":%s,\"smeter_rssi_lo\":%d,\"smeter_rssi_hi\":%d,"
                  "\"ctcss_options\":[%s]}",
                  r->freq_rx_hz / 1e6, r->freq_tx_hz / 1e6, bands,
+                 lo, hi, r->freq_min_hz || r->freq_max_hz ? "true" : "false",
                  r->bandwidth ? "wide" : "narrow",
                  ctr ? ctr : "off", ctt ? ctt : "off",
                  r->smeter_notenna2 ? "true" : "false", r->smeter_rssi_lo, r->smeter_rssi_hi,
@@ -1073,6 +1168,7 @@ static void handle_message(control_t *c, cclient *cl, const char *buf)
         cl->authed = ok;
         if (ok) reply_ok(cl, id, "{\"authed\":true}");
         else    reply_err(cl, id, "auth failed");
+        if (!ok) remote_end(c, cl);         /* signed in no more: nor on the channel */
         return;
     }
 
@@ -1109,7 +1205,11 @@ static void handle_message(control_t *c, cclient *cl, const char *buf)
 
     /* ---- listen {on, src, ticket?}, and heard {stream, n}, which gets no answer ---- */
     if (strcmp(cmd, "listen") == 0) { do_listen(c, cl, buf, id); return; }
-    if (strcmp(cmd, "heard") == 0)  { do_heard(cl, buf); return; }
+    if (strcmp(cmd, "heard") == 0)  { do_heard(c, cl, buf); return; }
+
+    /* ---- remote {on, hear?, ticket?} and ptt {on}: in the place of the radio ---- */
+    if (strcmp(cmd, "remote") == 0) { do_remote(c, cl, buf, id); return; }
+    if (strcmp(cmd, "ptt") == 0)    { do_ptt(c, cl, buf, id); return; }
 
     /* ---- select {slot,target,private?} | {slot,call} (EchoLink callsign); both with link and dest: not_meant() ---- */
     if (strcmp(cmd, "select") == 0) {
@@ -1695,6 +1795,8 @@ static void ws_process(control_t *c, cclient *cl)
             obj[n] = '\0';
             handle_message(c, cl, obj);
             if (cl->dead) return;
+        } else if (opcode == 0x2 && fin) {       /* binary -> what a remote session sends; nothing without one */
+            remote_frame(c->remote, cl->remote, data, (size_t)plen);
         } else {                                 /* unexpected opcode (incl. continuation) */
             cl->dead = true;
             return;
@@ -1854,6 +1956,7 @@ static void event_cb(void *ud, const engine_event_t *ev)
     }
 
     broadcast_json(c, msg);
+    if (ev->kind == EV_TX) remote_look(c->remote);      /* the channel can be somebody else's now */
     /* Do NOT reap_dead() here. event_cb can fire SYNCHRONOUSLY from inside a
      * command (handle_message -> engine_api_* -> emit_ev) while the caller still
      * holds a cclient* into c->cl[]; reap_dead compacts that array, leaving the
@@ -2001,6 +2104,17 @@ static void http_error(cclient *cl, int code, const char *msg)
     cl->want_close = true;
 }
 
+static void http_moved(cclient *cl, const char *where)
+{
+    char hdr[160];
+    int n = snprintf(hdr, sizeof hdr,
+        "HTTP/1.0 308 Permanent Redirect\r\nLocation: %s\r\nContent-Length: 0\r\n"
+        "Connection: close\r\n\r\n", where);
+    if (n > 0) tx_append(cl, (const uint8_t *)hdr, (size_t)n);
+    cl->rxlen = 0;
+    cl->want_close = true;
+}
+
 static void http_serve_file(control_t *c, cclient *cl)
 {
     const char *root = c->cfg->control.web_root;
@@ -2016,6 +2130,8 @@ static void http_serve_file(control_t *c, cclient *cl)
 
     if (path[0] != '/' || strstr(path, "..")) { http_error(cl, 400, "bad path"); return; }
     if (!strcmp(path, "/")) snprintf(path, sizeof path, "/index.html");
+    if (!strcmp(path, "/app")) { http_moved(cl, "/app/"); return; }        /* the page of remote.h: its files are beside it */
+    if (!strcmp(path, "/app/")) snprintf(path, sizeof path, "/app/index.html");
 
     char full[1024];
     if (snprintf(full, sizeof full, "%s%s", root, path) >= (int)sizeof full) {
@@ -2088,11 +2204,14 @@ void control_on_client_readable(control_t *c, int fd)
     cclient *cl = find_client(c, fd);
     if (!cl) return;
 
-    for (;;) {
+    for (int full = 0;;) {
         if (cl->rxlen >= sizeof cl->rx) {
-            /* rx full with no frame boundary: oversized line/frame -> drop */
-            cl->dead = true;
-            break;
+            /* What is complete in it makes room: who talks here can send a second and more at once after a stall. The
+             * rest of that waits for the next turn, so that nobody keeps this loop for themselves. */
+            if (cl->ws) ws_process(c, cl);
+            if (cl->rxlen >= sizeof cl->rx)
+                cl->dead = true;        /* full with no frame boundary: oversized line/frame -> drop */
+            if (cl->dead || ++full == RX_ROUNDS) break;
         }
         ssize_t r = recv(cl->fd, cl->rx + cl->rxlen, sizeof cl->rx - cl->rxlen, 0);
         if (r > 0) {
@@ -2286,7 +2405,7 @@ static void tap_tick(control_t *c, uint64_t now)
     bool look, hear;
     audio_tap_t t;
     who_taps(c, now, &look, &hear);
-    if (!look && !hear) {
+    if (!look && !hear && !remote_taps(c->remote)) {
         if (c->tapped) audio_tap_enable(c->audio, 0, false);
         c->tapped = c->looked = false;
         return;
@@ -2319,6 +2438,7 @@ static void tap_tick(control_t *c, uint64_t now)
         bool follows = t.seq == c->tap_seq + 1;
         c->tap_seq = t.seq;
         c->tap_at = now;
+        remote_tap(c->remote, &t, late);
         if (late) continue;
         if (look) {
             c->tap_new++;
@@ -2342,14 +2462,21 @@ static void tap_tick(control_t *c, uint64_t now)
     c->meter_at = now;
 }
 
-int control_wait_ms(const control_t *c, uint64_t now_ms)
+static int tap_wait_ms(const control_t *c, uint64_t now_ms)
 {
-    bool look = false, hear = false;
-    if (c) who_taps(c, now_ms, &look, &hear);
+    bool look, hear;
+    who_taps(c, now_ms, &look, &hear);
     if (hear) return LISTEN_SAMPLES * 1000 / 2 / (c->cfg->audio.sample_rate > 0 ? c->cfg->audio.sample_rate : 16000);
     if (!look) return -1;
     uint64_t due = c->meter_at + METER_EVERY_MS;
     return !c->looked || due <= now_ms ? 10 : due - now_ms < METER_EVERY_MS ? (int)(due - now_ms) : METER_EVERY_MS;
+}
+
+int control_wait_ms(const control_t *c, uint64_t now_ms)
+{
+    if (!c) return -1;
+    int tap = tap_wait_ms(c, now_ms), remote = remote_wait_ms(c->remote);
+    return tap < 0 || (remote >= 0 && remote < tap) ? remote : tap;
 }
 
 /* The channel, or what the S-meter is read for, was changed while running (radioctl.c): everybody gets a new snapshot. */
@@ -2384,6 +2511,7 @@ void control_tick(control_t *c, uint64_t now_ms)
     channel_tick(c);
     station_tick(c);
     if (c->audio) tap_tick(c, now_ms);
+    remote_tick(c->remote, now_ms);         /* after that: what is there of an over is heard before it ends */
     for (int i = 0; i < c->n; i++) {
         cclient *cl = &c->cl[i];
         if (cl->dead) continue;
@@ -2404,6 +2532,7 @@ void control_free(control_t *c)
     if (!c) return;
     /* detach from the engine so no late event_cb fires into freed memory */
     if (c->eng) engine_set_event_cb(c->eng, NULL, NULL);
+    remote_free(c->remote);         /* first: it lets go of the key, and the clients are still there to be told */
     for (int i = 0; i < c->n; i++) {
         if (c->cl[i].fd >= 0) close(c->cl[i].fd);
         free(c->cl[i].tx);

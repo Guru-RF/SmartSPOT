@@ -204,8 +204,8 @@ static const char *in_the_way(const radioctl_t *c, ask_t ask)
         return u & ENGINE_TUNING ? TUNING : NULL;
     if (engine_test_tone(c->eng) != TONE_NONE)
         return TESTING;
-    if ((u & ENGINE_TRANSMITTING) || (ask == ASK_CHANNEL && keyed(c)))
-        return TRANSMITTING;
+    if ((u & ENGINE_TRANSMITTING) || control_remote_keyed(c->ctl) || (ask == ASK_CHANNEL && keyed(c)))
+        return TRANSMITTING;                /* (for the engine an over of somebody over the network is a local one: remote.h) */
     if (ask == ASK_OUTPUT)
         return NULL;
     if (u & ENGINE_TUNING)
@@ -447,6 +447,14 @@ static void do_listen(radioctl_t *c, int i, const char *id)
 {
     if (!control_ticket(c->ctl, id))
         refuse(c, i, "There is nothing to listen to: the control port of this unit is switched off");
+    else
+        answer(c, i, "{\"ok\":true}");
+}
+
+static void do_remote(radioctl_t *c, int i, const char *id)
+{
+    if (!control_remote_ticket(c->ctl, id))
+        refuse(c, i, "There is no way in for a remote operator: the control port of this unit is switched off");
     else
         answer(c, i, "{\"ok\":true}");
 }
@@ -1224,6 +1232,8 @@ static void handle(radioctl_t *c, int i, const char *line)
         do_cal(c, i, word, id);
     } else if (end = -1, sscanf(line, "listen %32[0-9a-f]%n", id, &end) == 1 && end == (int)strlen(line) && strlen(id) == 32) {
         do_listen(c, i, id);
+    } else if (end = -1, sscanf(line, "remote %32[0-9a-f]%n", id, &end) == 1 && end == (int)strlen(line) && strlen(id) == 32) {
+        do_remote(c, i, id);
     } else if (!strcmp(line, "ctcss")) {
         do_ctcss_get(c, i);
     } else if (!strncmp(line, "ctcss-set ", 10)) {

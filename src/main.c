@@ -793,6 +793,7 @@ int main(int argc, char **argv)
         ctrl = control_new(&cfg, eng, audio);   /* [control] JSON API; NULL if disabled/bind-fail */
         if (cfg.control.enabled && !ctrl)
             log_warn("control: API server disabled (bind '%s' failed)", cfg.control.bind);
+        control_set_radio(ctrl, mgr);           /* for who talks from there in place of the radio (remote.h) */
         rctl = radioctl_new(RADIOCTL_PATH, &cfg, mgr, eng, card, codec);
         radioctl_set_control(rctl, ctrl);       /* where somebody who is signed in may listen */
         if (cfg.audio.gain_lost && !rctl) {         /* nobody would hold back what comes in at that gain */
@@ -902,7 +903,8 @@ int main(int argc, char **argv)
         }
         /* A control client with pending output: poll soon so we flush its backlog. */
         for (int c = 0; c < ncc; c++) if (cww[c]) { timeout = timeout < 50 ? timeout : 50; break; }
-        /* Somebody looks at the audio meter, or listens: not longer than its next reading or block of sound takes. */
+        /* Somebody looks at the audio meter, listens, or talks from there: not longer than its next reading or block of
+         * sound takes. */
         int meter_ms = control_wait_ms(ctrl, mono_ms());
         if (meter_ms >= 0 && meter_ms < timeout) timeout = meter_ms;
 
@@ -972,6 +974,7 @@ int main(int argc, char **argv)
                             }
                         } else if (eng && i == HOTSPOT_RADIO) {
                             engine_on_radio_rx(eng, pkt, n, gen);
+                            control_on_radio_rx(ctrl, pkt, n);
                         }
                     }
                 }

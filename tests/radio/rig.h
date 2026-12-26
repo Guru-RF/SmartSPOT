@@ -85,6 +85,9 @@ void rig_tone_look(rig_t *r, int *tone, float *level_db, float *snr_db);
 #endif
 /* Every period that goes to the sound card, as it goes there (left and right by turns); NULL: nobody listens. */
 extern void (*rig_heard)(const int16_t *lr, int frames);
+/* Every frame of Opus the receiver gave, right after the engine had it, as main.c gives it to the control port; NULL: nobody
+ * hears the channel from there. */
+extern void (*rig_on_rx)(const uint8_t *opus, int len);
 /* Every time the PTT line goes down (true) or up again, as it does; NULL: nobody asks. */
 extern void (*rig_on_ptt)(bool on);
 /* One period to the sound card and nothing else: what the audio thread does while the main thread hangs. */

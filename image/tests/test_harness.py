@@ -37,7 +37,7 @@ BIN = os.path.join(os.path.dirname(HERE), "setup", "bin")
 FAKE = os.path.join(HERE, "fakes", "fakebin")
 PROGRAM_TESTS = ("test_cli", "test_portal", "test_lan", "test_dash", "test_links", "test_lookup", "test_apply", "test_radio", "test_power", "test_system",
                  "test_netinfo", "test_tailscale", "test_firstoff", "test_unitname", "test_defaults", "test_hdmi",
-                 "test_verifybuilt")    # the ones that start programs or open sockets
+                 "test_verifybuilt", "test_apppage")    # the ones that start programs or open sockets
 
 
 class SearchPath(unittest.TestCase):

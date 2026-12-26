@@ -2,7 +2,8 @@
 """The radio of the hotspot program, for the dashboard's Radio tab behind the
 setup pages: its channel, the two audio levels, the calibration of the receive
 level, what the S-meter is read for, the output test and the internal parrot.
-And for its Control tab: leave to listen.
+And for its Control tab: leave to listen. And for /app/ (apppage.py): leave to
+hear and to talk there in the place of the radio.
 
 The hotspot program has the radio module and the sound card open, so it is the
 one that sets them: it is asked through a socket of its own
@@ -44,6 +45,8 @@ that the next start has it too:
   listen    nor here: a number made here is told to the hotspot program and to who
             asked. Whoever shows it on the control port within ten seconds may hear
             there, once, what the radio receives or sends (src/control.c)
+  remote    the same for a session of /app/: whoever shows it may hear there, and take
+            the key when the channel is free (src/remote.h). Nothing is keyed here
   parrot    nor here: the internal parrot, the same as #2# on the radio, armed or
             disarmed. Arming keys nothing: the next over on the radio is played back
             when it ends; one that is on while it is armed goes on as it was. The
@@ -803,16 +806,25 @@ def _quietly(env, line):
         pass
 
 
-def listen(env, _req):
-    """Leave to listen, for one time: the pages have seen that who asks is signed in."""
+def _leave(env, word):
     num = secrets.token_hex(16)
     try:
-        _tell(env, "listen " + num)
+        _tell(env, word + " " + num)
     except Refused as e:
         if str(e) == "Bad request":
             raise Refused(OLD) from None
         raise
     return {"ok": True, "id": num}, None
+
+
+def listen(env, _req):
+    """Leave to listen, for one time: the pages have seen that who asks is signed in."""
+    return _leave(env, "listen")
+
+
+def remote(env, _req):
+    """Leave to hear and to talk from /app/, for one session, in the same way. A number for the one is none for the other."""
+    return _leave(env, "remote")
 
 
 def parrot(env, req):

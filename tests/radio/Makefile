@@ -1,7 +1,8 @@
 # Offline tests of the radio side: the voice gate between receiver and network, the
 # one level everybody goes to the links with, the codec levels, the Radio page's socket,
 # the checked change of channel, the output test, the calibration of the input gain, and the
-# tones and the emphasis that are made here while the module passes the audio flat, and the data frame under the voice.
+# tones and the emphasis that are made here while the module passes the audio flat, the data frame under the voice, and
+# an operator over the network in place of the radio.
 # Run from the repo root with `make test-radio`.
 #
 # No sound card, GPIO line, radio module or link is touched: see rig.h.
@@ -80,13 +81,13 @@ LIBS   := $(shell $(PKG_CONFIG) --libs $(PKGS) 2>/dev/null) -lpthread -lm -Wl,--
 PARTS  := engine radio opus_codec dtmf txfilter command config announce util serial_worker sa818 mixer tg
 NEW    := voicegate levels radioctl control calibrate rxnorm meter txlevel
 OLD    := $(filter-out txlevel,$(NEW))     # what the trees of the *-red targets have: they are older
-# the tones in software, the voice beside them and the data frame under it: of this tree only, the old ones of the *-red runs below have no such parts
-SOFT   := ctcss emphasis subaudio
+# the tones in software, the voice beside them, the data frame under it and who talks over the network: of this tree only, the old ones of the *-red runs below have no such parts
+SOFT   := ctcss emphasis subaudio remote
 HDRS   := $(wildcard *.h) $(wildcard $(SRC)/*.h)
 
 .PHONY: test gate-red norm-red norm-parity tx-parity meter-red auto-red rail-red over-red rssi-red monitors-red linger-red band-red rev6-red select-red codes-red tone-red loud-red parrot-red live-red onset-red squelch-red reply-red cut-red defaults-red clean standin
 standin: $(BUILD)/standin
-test: $(BUILD)/test_gate $(BUILD)/test_radio $(BUILD)/test_cal $(BUILD)/test_norm $(BUILD)/test_smeter $(BUILD)/test_meter $(BUILD)/test_tap $(BUILD)/test_over $(BUILD)/test_rssi $(BUILD)/test_monitors $(BUILD)/test_linger $(BUILD)/test_band $(BUILD)/test_select $(BUILD)/test_codes $(BUILD)/test_tone $(BUILD)/test_together $(BUILD)/test_loud $(BUILD)/test_parrot $(BUILD)/test_live $(BUILD)/test_onset $(BUILD)/test_squelch $(BUILD)/test_reply $(BUILD)/test_defaults $(BUILD)/test_ctcss $(BUILD)/test_emphasis $(BUILD)/test_subaudio $(BUILD)/test_station
+test: $(BUILD)/test_gate $(BUILD)/test_radio $(BUILD)/test_cal $(BUILD)/test_norm $(BUILD)/test_smeter $(BUILD)/test_meter $(BUILD)/test_tap $(BUILD)/test_over $(BUILD)/test_rssi $(BUILD)/test_monitors $(BUILD)/test_linger $(BUILD)/test_band $(BUILD)/test_select $(BUILD)/test_codes $(BUILD)/test_tone $(BUILD)/test_together $(BUILD)/test_loud $(BUILD)/test_parrot $(BUILD)/test_live $(BUILD)/test_onset $(BUILD)/test_squelch $(BUILD)/test_reply $(BUILD)/test_defaults $(BUILD)/test_ctcss $(BUILD)/test_emphasis $(BUILD)/test_subaudio $(BUILD)/test_station $(BUILD)/test_remote
 	@mkdir -p $(BUILD)/tmp
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_gate
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_radio
@@ -115,8 +116,9 @@ test: $(BUILD)/test_gate $(BUILD)/test_radio $(BUILD)/test_cal $(BUILD)/test_nor
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_emphasis
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_subaudio
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_station
+	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_remote
 
-# test_gate, test_radio, test_cal, test_norm, test_smeter, test_meter, test_tap, test_over, test_rssi, test_monitors, test_linger, test_band, test_select, test_codes, test_tone, test_together, test_loud, test_parrot, test_live, test_onset, test_squelch, test_reply, test_defaults, test_ctcss, test_emphasis, test_subaudio, test_station, and standin: the same parts running in real time, for the pages
+# test_gate, test_radio, test_cal, test_norm, test_smeter, test_meter, test_tap, test_over, test_rssi, test_monitors, test_linger, test_band, test_select, test_codes, test_tone, test_together, test_loud, test_parrot, test_live, test_onset, test_squelch, test_reply, test_defaults, test_ctcss, test_emphasis, test_subaudio, test_station, test_remote, and standin: the same parts running in real time, for the pages
 $(BUILD)/%: %.c rig.c ../vocoder/t_log.c $(SRC)/audio.c $(addprefix $(SRC)/,$(addsuffix .c,$(PARTS) $(NEW) $(SOFT))) $(HDRS)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -I$(SRC) -o $@ $< rig.c ../vocoder/t_log.c $(addprefix $(SRC)/,$(addsuffix .c,$(PARTS) $(NEW) $(SOFT))) $(LIBS)

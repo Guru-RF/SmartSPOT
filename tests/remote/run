@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# The whole hotspot and its setup pages in a container, and somebody who uses it from a
+# phone or a computer in the place of the radio (/app/, docs/API.md 7.2): test_app.py.
+#
+#   tests/remote/run                everything, each class in a container of its own at the same time: two minutes
+#   tests/remote/run First Others   only these, one after the other
+#
+# SMARTSPOT_BUILDER, SMARTSPOT_TESTS and OUT as for tests/apply/run, which does the work.
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+OUT=${OUT:-$(dirname "$(dirname "$HERE")")/build/tests-remote-rig}
+export OUT RIG_TEST=/src/tests/remote/test_app.py
+mkdir -p "$OUT"
+[ $# -eq 0 ] || exec "$HERE/../apply/run" "$@"
+
+classes=(Once Away First Others) pids=() status=0
+for c in "${classes[@]}"; do
+    OUT=$OUT/$c "$HERE/../apply/run" "$c" >"$OUT/$c.txt" 2>&1 &
+    pids+=($!)
+done
+for p in "${pids[@]}"; do wait "$p" || status=1; done
+for c in "${classes[@]}"; do printf '== %s\n' "$c"; cat "$OUT/$c.txt"; done
+exit $status

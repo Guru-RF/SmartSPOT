@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="color-scheme" content="dark">
+<title>SmartSPOT remote</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <img src="icon.svg" alt="" width="36" height="36">
+  <div class="name"><div class="wordmark">Smart<b>SPOT</b></div><div class="tag">REMOTE</div></div>
+  <div class="who"><span id="callsign"></span><span class="conn" id="conn" role="status"><span class="dot" id="dot"></span><span id="connText">connecting…</span></span></div>
+</header>
+
+<main id="signin" hidden>
+  <form class="card" id="form">
+    <h2>Sign in</h2>
+    <p class="note" id="signWhy"></p>
+    <label id="userRow" hidden>Username<input id="user" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+    <label><span id="passName">Setup code</span><input id="pass" type="password" maxlength="128" autocomplete="current-password" autocapitalize="none" spellcheck="false"></label>
+    <button type="submit" class="go" id="signGo">Sign in</button>
+    <p class="said bad" id="signSaid" role="alert"></p>
+  </form>
+</main>
+
+<main id="work" hidden>
+  <section class="card" id="channel" aria-label="Channel">
+    <div class="reads" role="group" aria-label="What the dial turns">
+      <button type="button" class="read on" id="readRx" aria-pressed="true"><span class="cap" id="capRx">RX / TX</span><span class="mhz" id="mhzRx">—</span></button>
+      <button type="button" class="read" id="readTx" aria-pressed="false" hidden><span class="cap">TX</span><span class="mhz" id="mhzTx">—</span></button>
+    </div>
+    <div class="turn">
+      <div class="dial" id="dial" role="slider" tabindex="0" aria-label="Frequency" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-disabled="true">
+        <svg viewBox="-100 -100 200 200" aria-hidden="true">
+          <circle class="rim" r="97"/>
+          <g id="knob"><g id="notches"></g><circle class="face" r="78"/><circle class="dent" cy="-52" r="15"/></g>
+        </svg>
+      </div>
+      <fieldset class="steps" id="steps"><legend>One click</legend></fieldset>
+    </div>
+    <div class="row">
+      <label class="wide">Channel width<select id="width"><option value="wide">Wide (25 kHz)</option><option value="narrow">Narrow (12.5 kHz)</option></select></label>
+    </div>
+    <p class="said" id="chanSaid" role="status"></p>
+    <div class="row" id="chanAsk" hidden><button type="button" class="go" id="chanAgain">Try again</button><button type="button" id="chanBack">Leave it</button></div>
+  </section>
+
+  <section class="card" aria-label="Link and talkgroup">
+    <div class="now"><span class="sel" id="sel">—</span><span class="talker" id="talker"></span></div>
+    <div class="row">
+      <label class="wide">Mode (link)<select id="link"></select></label>
+    </div>
+    <div class="chips" id="chips"></div>
+    <form class="row" id="pick">
+      <label class="wide"><span id="pickName">Talkgroup</span><input id="target" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24"><select id="module" hidden></select></label>
+      <button type="submit" class="go" id="pickGo">Select</button>
+      <button type="button" id="park">Park</button>
+    </form>
+    <p class="said" id="pickSaid" role="status"></p>
+  </section>
+
+  <section class="card quiet" id="about">
+    <p class="note" id="soundSaid"></p>
+    <div class="row"><button type="button" id="mute" hidden>Mute</button><button type="button" id="install" hidden>Install</button><a class="btn" id="dash" href="/">Dashboard</a><button type="button" id="out">Sign out</button></div>
+    <p class="note" id="keep" hidden>To keep this on the home screen: Share, then Add to Home Screen.</p>
+  </section>
+</main>
+
+<footer id="foot" hidden>
+  <div class="level" aria-hidden="true"><span id="level"></span></div>
+  <button type="button" class="ptt" id="ptt" data-state="off"><span id="pttText">Start</span><small id="pttMore"></small></button>
+  <p class="note" id="pttNote" role="status"></p>
+</footer>
+
+<noscript><p class="card">This page needs JavaScript.</p></noscript>
+<script src="dial.js"></script>
+<script src="ptt.js"></script>
+<script src="sound.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -106,6 +106,10 @@ void engine_on_announce_clip(engine_t *e, int16_t *pcm, int n, int tag);
 
 void engine_on_cos(engine_t *e, bool open);
 void engine_on_radio_rx(engine_t *e, const uint8_t *opus, int len, uint8_t gen);
+/* remote.c's: engine_on_cos() asks as a local over begins, before anything of it is heard. For an over that remote.c
+ * opened itself (an operator over the network, who has the key) it takes the generation of that over's audio from the
+ * one before, and lets it out without a tone and without the wait for a command. Any other over stays as it is. */
+void remote_over(uint8_t prev_gen, bool *ct_ok, bool *holding);
 /* Inbound network audio from the given link index. */
 void engine_on_net_audio(engine_t *e, const uint8_t *opus, int len, int link);
 void engine_on_digit(engine_t *e, char digit);

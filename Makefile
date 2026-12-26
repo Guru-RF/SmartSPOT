@@ -187,7 +187,7 @@ test-radio:
 
 # The dashboard's script with a stand-in browser: what the S-meter and the audio meter show, when sound is played, what the
 # owner's buttons select, and the Radio tab's output test and internal parrot (tests/web). And the one script of the setup pages:
-# a picked Wi-Fi network goes into the name field.
+# a picked Wi-Fi network goes into the name field. And /app/ (web/app): its dial, its PTT button, its sound, and all of it together.
 test-web:
 	node tests/web/smeter_test.js
 	node tests/web/status_test.js
@@ -202,6 +202,10 @@ test-web:
 	node tests/web/hdmi_test.js
 	node tests/web/wsurl_test.js
 	node tests/web/update_test.js
+	node tests/web/dial_test.js
+	node tests/web/ptt_test.js
+	node tests/web/sound_test.js
+	node tests/web/app_test.js
 
 # The software update from one end to the other: made by the target below out of this tree, with a stand-in for the program, then looked through,
 # refused when anything is wrong with it, and put on a unit that is a directory (tests/update). Nothing of this machine is changed.
@@ -226,8 +230,9 @@ ifneq ($(VOCODER_SO),)
 endif
 	install -Dm644 systemd/smartspotd.service $(DESTDIR)/etc/systemd/system/smartspotd.service
 	install -Dm644 config/smartspotd.conf.example $(DESTDIR)/etc/smartspotd/smartspotd.conf.example
-	install -d $(DESTDIR)$(PREFIX)/share/smartspotd/web
+	install -d $(DESTDIR)$(PREFIX)/share/smartspotd/web/app
 	install -m644 web/*.html web/*.js web/*.css $(DESTDIR)$(PREFIX)/share/smartspotd/web/
+	install -m644 web/app/* $(DESTDIR)$(PREFIX)/share/smartspotd/web/app/
 	@echo "Installed. Create the service user, copy the example config, then enable:"
 	@echo "  sudo useradd --system --no-create-home --shell /usr/sbin/nologin smartspot"
 	@echo "  sudo usermod -aG audio,gpio,dialout smartspot"

@@ -24,6 +24,12 @@ SmartSPOT can map up to ten links to keypad slots 0–9. SvxReflector and BrandM
 
 *Standalone dashboard, sample data. The DTMF tab builds this keypad reference from the unit’s configured links and feature codes.*
 
+## Talk from a phone or a computer
+
+Open `/app/` on the unit to use the hotspot without a radio. After you sign in you hear the channel, hold a button to talk, turn a dial to set the frequency, and choose the link and the talkgroup. One person talks at a time, and a station on the radio always comes first.
+
+A browser gives a page its microphone, and lets you install it on a phone or a desktop, over HTTPS only. On a card, switch on [private HTTPS](image/README.md#over-your-own-tailnet-with-https-optional) first; over plain HTTP the page can listen but not talk. This page is newer than the 1.1.0 images and has not been tried on the air yet. Your own program can use the same socket. [Remote operator](docs/API.md#72-a-remote-operator-to-hear-and-to-talk)
+
 ## Radio hardware and digital voice
 
 The **RF.Guru Hotspot UHF 5th gen** is a **0.5 W** UHF unit with a TI TLV320AIC3204 audio codec. The daemon also supports SA818, SA818Pro and SA868 radio modules with UART tuning, GPIO push-to-talk and carrier detect. The module handles carrier squelch. SmartSPOT detects and transmits CTCSS in software by default; while a tone is in use, the module passes the audio flat and SmartSPOT does the emphasis and the voice filters. The [CTCSS tab](docs/API.md#110-the-ctcss-tab) maps tones to talkgroups and controls the tone under announcements.
@@ -51,7 +57,7 @@ image/verify image/out/smartspot-<version>-rpi-arm64.img.xz
 
 Write the image to a card and boot the Pi from it; the software is already installed. On the local network, open the unit’s address on port 80. The setup page works before a callsign is set. Once the daemon is ready, the same address opens the Monitor. Sign in with the unit’s setup code to set the callsign, configure links and adjust the radio. For a screenless unit, the first boot writes `SMARTSPOT-ACCESS.txt` to the boot partition. Shut the unit down before removing the card to read it. [Card setup and discovery](image/README.md#finding-a-unit-that-has-no-screen)
 
-**Status.** This is the source of SmartSPOT 1.1.0. Whether an image switches on the HDMI console and the boot logo is in the [image README](image/README.md#building). Phone PTT and a second radio for full duplex remain design proposals. [Status and open hardware checks](docs/STATUS.md) · [Original architecture and implementation notes](docs/ARCHITECTURE.md)
+**Status.** This is the source of SmartSPOT 1.1.0. Whether an image switches on the HDMI console and the boot logo is in the [image README](image/README.md#building). A second radio for full duplex remains a design proposal. [Status and open hardware checks](docs/STATUS.md) · [Original architecture and implementation notes](docs/ARCHITECTURE.md)
 
 ## Build the daemon from source
 

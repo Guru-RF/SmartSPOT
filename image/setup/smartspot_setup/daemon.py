@@ -31,7 +31,8 @@ For its Radio tab they ask for the radio ("radio-get", "radio-channel",
 "radio-level", "radio-squelch", "radio-cal", "radio-smeter", "radio-test", "radio-parrot",
 "radio-defaults"; and "radio-ctcss" for the CTCSS tab beside it): radio.py, which has the hotspot program set it and then keeps it in the same
 configuration; the internal parrot is not kept, as #2# on the radio is not. And
-for leave to listen on its Control tab ("radio-listen"), which changes nothing.
+for leave to listen on its Control tab ("radio-listen"), or to hear and talk from
+/app/ ("radio-remote"), which changes nothing.
 
 For its Buttons tab, and to show the buttons on Control, they ask for the
 shortcuts this unit keeps ("buttons-get", "buttons-put", "buttons-remove"):
@@ -518,10 +519,10 @@ class Controller:
             self.tscard = (None, None)
             self.log("tailscale: %s in %d s, as asked" % ("off the tailnet" if how == "down" else "leaving the tailnet", tailscale.LEAVE_AFTER))
             return {"ok": True, "after": tailscale.LEAVE_AFTER}, False
-        if op in ("radio-channel", "radio-level", "radio-squelch", "radio-cal", "radio-smeter", "radio-test", "radio-listen", "radio-parrot",
+        if op in ("radio-channel", "radio-level", "radio-squelch", "radio-cal", "radio-smeter", "radio-test", "radio-listen", "radio-remote", "radio-parrot",
                   "radio-defaults", "radio-ctcss"):
-            if op in ("radio-test", "radio-listen", "radio-parrot"):
-                ans, said = {"radio-test": radio.test, "radio-listen": radio.listen, "radio-parrot": radio.parrot}[op](env, req)
+            if op in ("radio-test", "radio-listen", "radio-remote", "radio-parrot"):
+                ans, said = {"radio-test": radio.test, "radio-listen": radio.listen, "radio-remote": radio.remote, "radio-parrot": radio.parrot}[op](env, req)
             else:
                 do = {"radio-channel": radio.channel, "radio-level": radio.level, "radio-squelch": radio.squelch, "radio-cal": radio.calibrate,
                       "radio-smeter": radio.smeter, "radio-defaults": radio.defaults, "radio-ctcss": radio.ctcss}[op]

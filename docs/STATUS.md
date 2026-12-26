@@ -24,6 +24,10 @@ are in [`API.md`](API.md), network ports per backend in
   builds the daemon without it; the digital modes then need a DVSI stick.
 - **The card image recipe** in [`image/`](../image/README.md), with the setup pages,
   the HDMI console and its local keys, and the boot logo.
+- **A remote operator**, newer than version 1.1.0 and in none of its images: the page
+  at `/app/` and its socket ([`API.md` §7.2](API.md#72-a-remote-operator-to-hear-and-to-talk)),
+  to hear the channel and to talk from a phone or a computer after signing in. It has
+  offline tests only.
 
 The Output "clipping" badge counts only samples this unit cut (decoder samples at
 full scale are reported as `full_scale`,
@@ -84,6 +88,9 @@ None of these was run for this note.
       end-of-over ([`TODO.md`](../TODO.md)).
 - [ ] **DMR private call.** Once inbound private calls are built, test them with a
       partner station: ringing, answer, a group call, busy/timeout, two callers.
+- [ ] **Remote operator on the air.** Talk from `/app/` on a phone and on a computer
+      over private HTTPS, and listen on a second receiver and on the link
+      ([`TODO.md`](../TODO.md)).
 - [ ] **HDMI.** On a unit with the console, press a key on the local keyboard, and
       watch a cold boot from power-off through the logo to the console, on each
       Raspberry Pi model an image with the console is built for.

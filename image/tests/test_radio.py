@@ -185,7 +185,7 @@ class Hotspot:
         if w[0] == "smeter":
             changed, self.smeter["profile"] = w[1] != self.smeter["profile"], w[1]
             return {"ok": True, "changed": changed, "key": "smeter_notenna2", "value": "true" if w[1] == "dummy" else "false"}
-        if w[0] == "listen":
+        if w[0] in ("listen", "remote"):
             return {"ok": True}
         if w[0] == "parrot" and not self.no_parrot and w[1:] in (["on"], ["off"]):
             if w[1] == "on" and not self.parrot and self.testing:
@@ -1486,7 +1486,7 @@ class Pages(test_dash.Fixture):
             for token in ("x" * 32, self.token()):
                 for op, d in (("channel", self.CHANNEL), ("channel", dict(self.CHANNEL, band="uhf")), ("level", {"which": "output", "value": 1}), ("test-start", self.TONE),
                               ("test-start", dict(self.TONE, mode="two")), ("test-keep", {"id": "0" * 32}), ("test-stop", {}),
-                              ("smeter", {"profile": "external"}), ("listen", {}), ("parrot", {"on": True}), ("parrot", {"on": False}),
+                              ("smeter", {"profile": "external"}), ("listen", {}), ("remote", {}), ("parrot", {"on": True}), ("parrot", {"on": False}),
                               ("squelch", {"level": 1, "was": 8}), ("ctcss", self.TONES_OFF)):
                     self.assertEqual(self.post(cookie, op, d, token)[0], 403, op)
         self.assertEqual((self.hot.lines, self.read()), ([], self.conf))
@@ -1504,6 +1504,7 @@ class Pages(test_dash.Fixture):
                 self.assertEqual(self.post(cookie, "test-start", dict(self.TONE, mode=mode), token, **kw)[0], 403, kw)
             self.assertEqual(self.post(cookie, "smeter", {"profile": "external"}, token, **kw)[0], 403, kw)
             self.assertEqual(self.post(cookie, "listen", {}, token, **kw)[0], 403, kw)
+            self.assertEqual(self.post(cookie, "remote", {}, token, **kw)[0], 403, kw)
             self.assertEqual(self.post(cookie, "parrot", {"on": True}, token, **kw)[0], 403, kw)
             self.assertEqual(self.post(cookie, "squelch", {"level": 1, "was": 8}, token, **kw)[0], 403, kw)
             self.assertEqual(self.post(cookie, "ctcss", self.TONES_OFF, token, **kw)[0], 403, kw)
@@ -1530,6 +1531,7 @@ class Pages(test_dash.Fixture):
                       ("level", {"which": "input", "value": 30, "key": "enabled"}), ("level", {"which": "input", "value": 300}),
                       ("smeter", {}), ("smeter", {"profile": "both"}), ("smeter", {"profile": "external", "lo": 0}), ("smeter", {"profile": "dummy", "key": "squelch"}),
                       ("listen", {"id": "0" * 32}), ("listen", {"src": "in"}), ("listen", []), ("listen", "x"),
+                      ("remote", {"id": "0" * 32}), ("remote", {"on": True}), ("remote", []), ("remote", "x"),
                       ("parrot", {}), ("parrot", {"on": "true"}), ("parrot", {"on": 1}), ("parrot", {"on": None}), ("parrot", {"on": True, "by": 1}),
                       ("parrot", {"armed": True}), ("parrot", [True]), ("parrot-on", {}), ("parrot", "on"),
                       ("squelch", {}), ("squelch", {"level": 5}), ("squelch", {"was": 8}), ("squelch", {"level": 5, "was": 8, "op": "callsign"}),
