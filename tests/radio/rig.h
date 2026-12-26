@@ -70,6 +70,7 @@ extern int  rig_n_links;
 extern char rig_who[ENGINE_MAX_LINKS];   /* a link that is &rig_who[n], n > 0, says so in out.told: "svxlink 8 @2|", and
                                           * such a reflector has a selected TG of its own: reflector_selected_tg() */
 void rig_defaults(config_t *c);
+void rig_load(config_t *c, const char *extra_sections);
 void rig_start(rig_t *r, serial_worker_t *sw, sa818_t *dev);
 void rig_stop(rig_t *r);
 void rig_clear(void);

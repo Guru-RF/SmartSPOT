@@ -105,11 +105,11 @@ None of these was run for this note.
       set the input level again; measure the deviation of the 1 kHz test tone and of
       the CTCSS tone; listen on the air and on a link; and see that the module still
       passes the audio flat after a transmission.
-- [ ] **Data under the voice.** `[subaudio] enable = true` adds a data frame at
-      260 to 300 Hz to what is transmitted ([`SUBAUDIO.md`](SUBAUDIO.md)). It was
-      shown in software only. On a unit: see on an SDR that it is there and how far
-      it deviates; decode a frame from a discriminator and from a speaker output;
-      check that handhelds with tone squelch on 250.3 Hz and on other tones open on
-      their tone and on nothing else; and listen for it on a radio with no decoder.
+- [ ] **Data under the voice.** A unit sends a [data frame](SUBAUDIO.md) at
+      260 to 300 Hz unless `[subaudio] enable = false`. PortaRF decoded a frame sent
+      on the air on 2026-12-25. Use an SDR to check the signal and measure its
+      deviation. Decode a frame from a discriminator and from a speaker
+      output. Check that handhelds with tone squelch on 250.3 Hz and on other tones
+      open on their tone and on nothing else. Listen for it on a radio with no decoder.
 - [ ] **Tailscale on a real tailnet.** The join and the private HTTPS route were
       tested against a stand-in control server only.

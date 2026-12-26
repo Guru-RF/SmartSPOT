@@ -71,7 +71,11 @@ Then write the card and start the unit:
 
 SmartSPOT can send a short data frame under the voice of what it transmits:
 its callsign, the mode, the talkgroup, a signal report and the station that
-is heard. It is off by default (`[subaudio] enable = true` switches it on).
+is heard. Builds from the current source send it by default. Set
+`enable = false` in `[subaudio]` to turn it off. The published 1.0.0 images
+still default to off.
+
+PortaRF decoded a frame sent on the air on 2026-12-25.
 The on-air format is in [SUBAUDIO.md](SUBAUDIO.md), which is meant to be
 enough to build a receiver from.
 

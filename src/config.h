@@ -387,8 +387,8 @@ typedef struct {
  * its callsign ([node] callsign), the mode and the talkgroup that are on, and the station that is heard, when that is
  * known. The hotspot's own radio (the first one) sends it; nothing here listens for it.
  *
- * enable     off (the default): nothing is sent. on: a frame a little after every transmission begins, and one more
- *            after each pause of a second, for as long as it lasts. The voice loses what it has below 340 Hz then.
+ * enable     On by default. A frame goes out a little after each transmission begins and repeats after each
+ *            one-second pause. The voice loses what it has below 340 Hz then. With enable = false no frame is sent.
  * level_db   how loud the data is made, dBFS of its RMS (-45..-20; -30 as it comes): 11 dB under a CTCSS tone at
  *            its own default. Its peak, 8 dB above that, is taken off the speech ceiling like the tone's. */
 #define CFG_SUBAUDIO        1

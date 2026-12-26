@@ -26,7 +26,9 @@ SmartSPOT can map up to ten links to keypad slots 0–9. SvxReflector and BrandM
 
 ## Radio hardware and digital voice
 
-The **RF.Guru Hotspot UHF 5th gen** is a **0.5 W** UHF unit with a TI TLV320AIC3204 audio codec. The daemon also supports SA818, SA818Pro and SA868 radio modules with UART tuning, GPIO push-to-talk and carrier detect. The module handles carrier squelch. SmartSPOT detects and transmits CTCSS in software by default; while a tone is in use, the module passes the audio flat and SmartSPOT does the emphasis and the voice filters. The [CTCSS tab](docs/API.md#110-the-ctcss-tab) maps tones to talkgroups and controls the tone under announcements. When switched on (`[subaudio] enable = true`; off by default and not yet tried on the air), each transmission also carries a short data frame between the CTCSS tones and the voice, with the hotspot's callsign, the mode, the talkgroup and the station that is heard: [Data under the voice](docs/SUBAUDIO.md).
+The **RF.Guru Hotspot UHF 5th gen** is a **0.5 W** UHF unit with a TI TLV320AIC3204 audio codec. The daemon also supports SA818, SA818Pro and SA868 radio modules with UART tuning, GPIO push-to-talk and carrier detect. The module handles carrier squelch. SmartSPOT detects and transmits CTCSS in software by default; while a tone is in use, the module passes the audio flat and SmartSPOT does the emphasis and the voice filters. The [CTCSS tab](docs/API.md#110-the-ctcss-tab) maps tones to talkgroups and controls the tone under announcements.
+
+By default, the hotspot sends a [short data frame under the voice](docs/SUBAUDIO.md) with its callsign, the mode, the talkgroup and the station that is heard. Set `enable = false` in `[subaudio]` to turn it off. PortaRF decoded a frame sent on the air on 2026-12-25. The published 1.0.0 images still default to off.
 
 The WM8960 Audio HAT needs its out-of-tree DKMS driver. For a VHF board, set the receive and transmit frequencies for that band or remove the example’s UHF frequencies. On boards without band straps, also set `band = vhf`.
 

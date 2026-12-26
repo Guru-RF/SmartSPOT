@@ -241,11 +241,12 @@ announce_tone  = radio                    # fixed choice when announce_follow is
 # A short data frame under the voice of what the hotspot transmits: its callsign ([node]), the mode and
 # the talkgroup that are on, and the station that is heard. It sits between the highest CTCSS tone and the
 # voice, 260 to 300 Hz, is no tone, and a radio without a decoder hears the voice as before. The format is
-# in docs/SUBAUDIO.md. Off unless it is asked for: take the three # away.
+# in docs/SUBAUDIO.md. PortaRF decoded a frame sent on the air on 2026-12-25.
+# On by default. To turn it off, uncomment [subaudio] and enable = false below.
 # While it is on the voice loses what it has below 340 Hz.
 # ----------------------------------------------------------------------------
 #[subaudio]
-#enable        = true
+#enable        = false
 #level_db      = -30                      # how loud the data is made, RMS, dB under full scale (-45 .. -20)
 
 [dtmf]

@@ -658,9 +658,7 @@ static void local_over(int rssi)
 }
 static void start(const char *conf)
 {
-	rig_audio_conf = conf;
-	rig_defaults(&R.cfg);
-	rig_audio_conf = "";
+	rig_load(&R.cfg, conf);
 	R.gate = false;
 	snprintf(R.cfg.reflector[0].state_dir, sizeof R.cfg.reflector[0].state_dir, "%.100s/pki", getenv("T_TMPDIR") ? getenv("T_TMPDIR") : "/tmp");
 	card(TI, 6);
@@ -688,15 +686,13 @@ static bool refused(const char *conf)
 	return no;
 }
 
-#define ON "[subaudio]\nenable = true\n"
-
 static void the_hotspot(void)
 {
 	heard_t h[16];
 	int n;
 
-	T_CASE("as it comes: nothing is sent, and what is transmitted is what it was");
-	start("");
+	T_CASE("enable = false leaves the transmitted audio alone and sends no frame");
+	start("[subaudio]\nenable = false\n");
 	T_CHECK(!R.cfg.subaudio.enable && R.cfg.subaudio.level_db == -30.0f);
 	talks(SVX, 26, NULL, 8000);
 	quiet(1500);
@@ -711,14 +707,15 @@ static void the_hotspot(void)
 	T_CHECK(R.cfg.subaudio.enable && R.cfg.subaudio.level_db == -36.0f);
 	stop();
 
-	T_CASE("on: a talker on a talkgroup goes out with a frame that says who the hotspot is, the link, the talkgroup and the talker");
-	start(ON);
+	T_CASE("by default a frame gives the hotspot's callsign, the link, the talkgroup and the talker");
+	start("");
+	T_CHECK(R.cfg.subaudio.enable && R.cfg.subaudio.level_db == -30.0f);
 	talks(BM, 206, "ON6URE", 16000);
 	quiet(1500);
 	n = receive(dac, n_dac, h, 16);
 	T_CHECK_MSG(n == 2, "%d frames in %ld s", n, n_dac / RATE);
 	for (int k = 0; k < n; k++)
-		T_CHECK_MSG(!strcmp(h[k].call, "N0TEST") && h[k].mode == SUBAUDIO_DMR && h[k].has_tg && h[k].tg == 206 &&
+		T_CHECK_MSG(!strcmp(h[k].call, "N0TEST") && h[k].flags == 0 && h[k].mode == SUBAUDIO_DMR && h[k].has_tg && h[k].tg == 206 &&
 		            !h[k].has_report && h[k].has_remote && !strcmp(h[k].remote, "ON6URE") && !h[k].mended,
 		            "frame %d: %s mode %d tg %u %s", k, h[k].call, h[k].mode, h[k].tg, h[k].remote);
 	/* 300 ms after the transmitter's audio began: that is tx_delay_ms, 100 here, after the over did */

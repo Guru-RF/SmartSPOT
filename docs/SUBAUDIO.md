@@ -9,9 +9,9 @@ another program or firmware. This document is meant to be enough to build a rece
 or another transmitter from. The transmitter is `src/subaudio.c`; there is no receiver
 in the daemon. The one in `tests/radio/test_subaudio.c` was written from this text.
 
-**Status.** Shown in software only (`make -C tests/radio test`). Not transmitted, not
-received by a radio, not listened to. It is off unless `[subaudio] enable = true`.
-What that leaves open is in [What is not known](#what-is-not-known).
+**Status.** PortaRF decoded a frame sent on the air on 2026-12-25. The hotspot sends
+the frame by default unless `[subaudio] enable = false`. Run the software tests with
+`make -C tests/radio test`. See [What is not known](#what-is-not-known) for open checks.
 
 ## In short
 
@@ -368,7 +368,7 @@ This was worked out, not listened to. If it is heard too much, `level_db` goes d
 ## Configuration
 
     [subaudio]
-    enable   = true     # off as it comes
+    enable   = true     # on by default, set to false to send no frame
     level_db = -30      # RMS of the data, dBFS: -45 .. -20
 
 The hotspot's own radio sends it. The callsign is `[node] callsign`; without one nothing
@@ -397,7 +397,7 @@ AllStar 6. With no link selected the mode is 0.
   tone at -16 dBFS. That is a straight line from one unit, not a measurement of this.
 - **Other radios' decoders.** The reasoning above holds for a decoder that listens within
   two percent of its tone. A decoder for 254.1 Hz that is much wider than that was not
-  tried, and no radio was.
+  tried. Handheld tone squelch still needs checking.
 - **DCS.** Not looked at. This product sends none.
 - **How it sounds.** See above.
 - **The licence to send it.** Whether data under voice is allowed on a given frequency is

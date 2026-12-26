@@ -136,8 +136,8 @@ void config_defaults(config_t *cfg)
     cfg->ctcss.announce_follow = false;
     cfg->ctcss.announce_tone   = CTCSS_TONE_RADIO;
     cfg->ctcss.level_db        = -16.0f;
-    /* [subaudio]: nothing is sent until it is asked for */
-    cfg->subaudio.enable       = false;
+    /* [subaudio]: send a data frame under the voice by default */
+    cfg->subaudio.enable       = true;
     cfg->subaudio.level_db     = -30.0f;
 
     /* [dtmf] */

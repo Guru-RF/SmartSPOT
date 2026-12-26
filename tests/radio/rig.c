@@ -224,6 +224,16 @@ int snd_ctl_elem_tlv_read(snd_ctl_t *c, const snd_ctl_elem_id_t *id, unsigned in
 /* ---- rig ---- */
 void rig_defaults(config_t *c)
 {
+#ifdef CFG_SUBAUDIO
+	/* Only the sub-audio test needs the data frame and the voice high-pass. */
+	rig_load(c, "[subaudio]\nenable = false\n");
+#else
+	rig_load(c, "");
+#endif
+}
+
+void rig_load(config_t *c, const char *extra_sections)
+{
 	static int files;
 	char path[300];
 	const char *dir = getenv("T_TMPDIR") ? getenv("T_TMPDIR") : ".";
@@ -232,6 +242,7 @@ void rig_defaults(config_t *c)
 	fprintf(f, "[node]\ncallsign = N0TEST\n[reflector]\nhost = reflector.example\nauth_mode = authkey\nauth_key = x\nstate_dir = %s/state/pki\n"
 		   "[audio]\nannounce_mode = voice\nroger_beep = off\n%s[radio.main]\naudio_channel = left\nserial_port = /dev/null\n"
 		   "freq_rx = 434.9250\nfreq_tx = 434.9250\nbandwidth = 0\ntx_delay_ms = 100\ntx_tail_ms = 100\n", dir, rig_audio_conf);
+	fputs(extra_sections, f);
 	fclose(f);
 	memset(c, 0, sizeof *c);
 	config_defaults(c);
