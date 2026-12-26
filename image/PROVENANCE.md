@@ -171,6 +171,21 @@ Added for the release preparation; nothing of TailChaser was taken for it.
   directory). `verify` fails an image any of whose SmartSPOT units names
   another GitHub address.
 
+## Version 1.1.0 adds the Raspberry Pi Zero 2 W (2026-12-26)
+
+The fifth target, `zero2w-wm8960`, uses the same driver and overlay as
+`pi4-wm8960`. The boot partition of the 64-bit Raspberry Pi OS Lite image
+pinned in `pins.conf` has two identical files, `bcm2710-rpi-zero-2-w.dtb`
+and `bcm2710-rpi-zero-2.dtb`. In both, `checks/fdt.py` reads
+`raspberrypi,model-zero-2-w` and `brcm,bcm2837` from the root `compatible`
+property. The Pi 3 shares the second string. The boot partition has
+`arm_64bit=1` in `config.txt`, and `kernel8.img` matches
+`vmlinuz-6.18.65+rpt-rpi-v8` byte for byte.
+
+Raspberry Pi's [model filters](https://www.raspberrypi.com/documentation/computers/config_txt.html#model-filters)
+include Compute Module 0 under `[pi02]`. The additional `[board-type=0x12]`
+selects the [Zero 2 W board type](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#new-style-revision-codes).
+
 ## 5. Reproducing
 
 `pins.conf` holds every pin with its digest. `….manifest.txt` of a build holds

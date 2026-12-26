@@ -1,10 +1,10 @@
 # Release images: what goes with them, and when they may go
 
-Version **1.0.0** (`VERSION`) is four images: the four boards-and-sound-cards
-(`../targets.conf`: `pi4-ti`, `pi5-ti`, `pi4-wm8960`, `pi5-wm8960`), each with
-the vocoder plugin (`-ambe`) and with pico2wave, which speaks the
-announcements in English (`pico2wave -l en-US`; Debian non-free). There is no
-release image without them: a build without the plugin (`-nocodec`) or
+Version **1.1.0** (`VERSION`) has five images. In [targets.conf](../targets.conf)
+order they are `pi4-ti`, `pi5-ti`, `pi4-wm8960`, `pi5-wm8960` and
+`zero2w-wm8960`. Each includes the vocoder plugin (`-ambe`) and
+pico2wave, which speaks the announcements in English (`pico2wave -l en-US`,
+Debian non-free). A build without the plugin (`-nocodec`) or
 without pico2wave is a test build, made only when asked for. No release has
 Piper or a voice model.
 Nothing here publishes by itself. A release is published by one workflow,
@@ -15,12 +15,12 @@ below, and only when every gate is cleared.
 
 1. **The build.** `SMARTSPOT_RELEASE=1 SMARTSPOT_TARGET=<target>
    SMARTSPOT_VOCODER=mbelib-neo image/build.sh`, on the commit of the
-   tag `v1.0.0`, clean (`git status` empty), with every other setting at its
+   tag `v1.1.0`, clean (`git status` empty), with every other setting at its
    default: anything else stops it, `SMARTSPOT_VOCODER=none` too. A release
 has pico2wave without being asked (`SMARTSPOT_PICO=1` may be said, and is in
 `images.yml`; `SMARTSPOT_PICO=0` stops it), and `SMARTSPOT_VOICE` stays
 `none`. It writes
-   `smartspot-1.0.0-<target>-ambe.img.xz` and next to it the
+   `smartspot-1.1.0-<target>-ambe.img.xz` and next to it the
    manifest, the package list, `….inventory.json` (every package, its source
    package and source version, binNMUs included, and the archive it came from,
    read while the build's apt lists still existed) and `….sources/` (the
@@ -84,8 +84,8 @@ that of the two libraries it brings, goes into the bundle like any other.
 commit clears a gate. They start open: the source and the repository made
 public, the Raspberry Pi firmware's terms, the trade mark, where the source
 bundles are kept, the vocoder's distribution through GitHub (whose artifacts
-and releases can be downloaded from anywhere), and for a release the physical
-acceptance of each exact image on its board, and the decision to publish.
+and releases can be downloaded from anywhere), and for a release the hardware
+decision for each image and the decision to publish.
 
 ## GitHub Actions
 
@@ -97,16 +97,16 @@ write, and only the release.
 
 - `.github/workflows/ci.yml`, on every push and pull request: the image's
   tests (`image/tests/run`, in its container without a network), `shellcheck`,
-  `plan-all` (the four names and the settings `build.sh` refuses),
+  `plan-all` (the five names and the settings `build.sh` refuses),
   `actionlint` (fetched by its digest), and the program's own tests with the
   vocoder plugin and without (`make test`, `make test-web`; the plugin from its
   two pinned archives, by their digests). Nothing is uploaded.
 - `.github/workflows/images.yml`, only when started by hand
-  (`workflow_dispatch`; `release` on the tag `v1.0.0` for a release build, and
+  (`workflow_dispatch`; `release` on the tag `v1.1.0` for a release build, and
   the runner: arm64 or x86_64 with qemu-user):
   1. **probe**: what the runner is and can do (`runner-setup --probe`) and
      `plan-all`, in the job's summary;
-  2. **build**, one job for each of the four images: the build, `verify-built`,
+  2. **build**, one job for each of the five images: the build, `verify-built`,
      a step that fails unless the vocoder plugin and pico2wave are in it, the bundle and its
      volumes (`compliance.py pack`), and `eligible --for
      artifact`. The report (manifest, package list, inventory, the logs, the
@@ -121,16 +121,16 @@ write, and only the release.
   branch, with the version typed out and the number of a release run of
   `images.yml`. It builds nothing:
   1. **gates**: `image/release/gates --for release`, which prints every gate
-     of `gates.conf` that stands before the four images and fails while one is
-     open; then the version (`VERSION`), its tag `v1.0.0` (behind the commit
+     of `gates.conf` that stands before the five images and fails while one is
+     open; then the version (`VERSION`), its tag `v1.1.0` (behind the commit
      the workflow runs on) and the run (of `images.yml`, started by hand, on
      the commit of the tag, succeeded). Nothing is fetched before all of that
      holds;
-  2. **check**, one job for each of the four images: the image and its bundle
+  2. **check**, one job for each of the five images: the image and its bundle
      as that run uploaded them, `check-upload`, and `eligible --for release`;
-  3. **publish**, the only job that may write: the gates once more, the four
+  3. **publish**, the only job that may write: the gates once more, the five
      artifacts again (they have to be the files the checks saw, by their
-     digests), and a GitHub Release `v1.0.0` of each image's `.img.xz`,
+     digests), and a GitHub Release `v1.1.0` of each image's `.img.xz`,
      `.img.xz.sha256`, manifest, package list, inventory and the volumes of
      its bundle with their `SHA256SUMS`. A release that is already there is
      left alone.
@@ -138,23 +138,22 @@ write, and only the release.
   Once every gate is cleared by reviewed commits on the default branch:
 
   ```
-  gh workflow run images.yml --ref v1.0.0 -f release=true
-  gh workflow run release.yml --ref main -f version=1.0.0 -f run_id=<that run>
+  gh workflow run images.yml --ref v1.1.0 -f release=true
+  gh workflow run release.yml --ref main -f version=1.1.0 -f run_id=<that run>
   ```
 
   The gates before an upload (`artifact`) have to be cleared in the commit of
   the tag, because that is the `gates.conf` the release run of `images.yml`
-  reads; the gates before a release (the acceptance of each exact image on its
-  board, the decision to publish) are cleared afterwards, on the default
-  branch, and `release.yml` reads them there. No workflow writes `gates.conf`.
+  reads; `release.yml` checks the hardware and publication decisions on the
+  default branch. No workflow writes `gates.conf`.
 
 `runner-setup` installs what the build needs on a GitHub-hosted runner only
 (it refuses anywhere else) and makes room on its disk.
 
 ## Not decided here
 
-The gates are decided in `DECISIONS.md` (2026-12-25), including the decision
-to publish 1.0.0 before any of these images had been booted. Board testing
-follows. The vocoder's patent status is not settled
+On 2026-12-26 the owner decided to publish all five images of 1.1.0
+without a prior boot ([DECISIONS.md](DECISIONS.md)). Board testing follows
+publication. The vocoder's patent status is not settled
 (`../VOCODER-NOTICE.md`), and the expiry of a patent is not taken as
 clearance.

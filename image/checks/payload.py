@@ -26,8 +26,8 @@ board's filter only, the pinned bytes, fitting every device tree of that board,
 and its sound card's set-up and gate. --vocoder mbelib-neo is an image that asked
 for the software vocoder plugin (SMARTSPOT_VOCODER): it has to hold exactly the
 one whose digest is given, with its notice and the six licence files of the
-codec's two trees, and is not a bench image. The images of version 1.0.0 are
-the four targets, each with the plugin (-ambe, --vocoder mbelib-neo). Without
+codec's two trees, and is not a bench image. The images of version 1.1.0 are
+the five targets, each with the plugin (-ambe, --vocoder mbelib-neo). Without
 it (-nocodec, --vocoder none, no speech codec at all) is a test build only,
 made when asked for; no release is.
 
@@ -56,8 +56,8 @@ import initramfs  # noqa: E402  pylint: disable=wrong-import-position
 # A key, not the words: programs that read keys carry the first line as text. A key has a body.
 PRIVATE = re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\r?\n(?:[A-Za-z0-9-]+: [^\n]*\r?\n|\r?\n)*[A-Za-z0-9+/=]{40,}\r?\n")
 SECRET_WORDS = (b"tskey-auth-", b"tskey-client-", b"tskey-api-")
-# Software speech codecs for digital voice (AMBE, IMBE): in no image that did not ask for one. The four -ambe
-# images of 1.0.0 (--vocoder mbelib-neo) and the private bench image hold exactly the plugin of their manifest,
+# Software speech codecs for digital voice (AMBE, IMBE): in no image that did not ask for one. The five -ambe
+# images of 1.1.0 (--vocoder mbelib-neo) and the private bench image hold exactly the plugin of their manifest,
 # with its notice and licences (check_vocoder); whether such an image may be handed out, and where, is no
 # check of an image: image/release/gates.conf.
 CODEC = re.compile(r"(mbelib|libmbe|mbevocoder|mbe_vocoder|md380[-_]?(vocoder|emu)|imbe[-_]?vocoder|libambe|ambe[-_]?(server|vocoder|codec)|op25[-_]?(ambe|imbe)|dsd[-_]?fme?$)")
@@ -136,9 +136,10 @@ WM8960_ROUTING = ["Headphone Jack", "HP_L", "Headphone Jack", "HP_R", "Speaker",
                   "LINPUT1", "Mic Jack", "LINPUT3", "Mic Jack", "RINPUT1", "Mic Jack", "RINPUT2", "Mic Jack"]
 # config.txt filters of one board kind (https://www.raspberrypi.com/documentation/computers/config_txt.html, "Conditional
 # filtering"): the model filters a board of that kind matches. A board matches [all] always and [none] never.
-MATCHES = {"pi02": {"pi02", "pi0"}, "pi3": {"pi3"}, "pi4": {"pi4"}, "pi400": {"pi4", "pi400"}, "cm4": {"pi4", "cm4"},
+MATCHES = {"pi0": {"pi0"}, "pi0w": {"pi0", "pi0w"}, "pi02": {"pi0", "pi0w", "pi02"}, "cm0": {"pi02", "cm0"},
+           "pi3": {"pi3"}, "pi4": {"pi4"}, "pi400": {"pi4", "pi400"}, "cm4": {"pi4", "cm4"},
            "cm4s": {"pi4", "cm4s"}, "pi5": {"pi5"}, "pi500": {"pi5", "pi500"}, "cm5": {"pi5", "cm5"}}
-MODEL_FILTERS = {"pi0", "pi0w", "pi02", "pi1", "pi2", "pi3", "pi3+", "pi4", "pi400", "pi5", "pi500", "cm1", "cm3", "cm3+", "cm4", "cm4s", "cm5"}
+MODEL_FILTERS = {"pi0", "pi0w", "pi02", "pi1", "pi2", "pi3", "pi3+", "pi4", "pi400", "pi5", "pi500", "cm0", "cm1", "cm3", "cm3+", "cm4", "cm4s", "cm5"}
 # An image built without SMARTSPOT_HOSTNAME (--hostname per-unit): it is called smartspot (TEMPLATE) and carries the note PENDING, and
 # smartspot-hostname.service gives every card a name of its own at its first start (setup/smartspot_setup/unitname.py).
 PER_UNIT, TEMPLATE = "per-unit", "smartspot"
@@ -172,7 +173,7 @@ THEME_FILES = ("smartspot.plymouth", "smartspot.script", "logo.png")
 PLYMOUTH_LIB = "usr/lib/aarch64-linux-gnu/plymouth/"
 KMS_HOOK = "etc/initramfs-tools/hooks/smartspot-kms"
 KMS_MODULES = ("vc4", "i2c-brcmstb")                            # the display's driver, and the bus a socket reads its monitor's EDID on
-# The firmware takes one of these by the board (auto_initramfs=1): initramfs8 with kernel8.img (Pi 4), initramfs_2712 with kernel_2712.img (Pi 5)
+# The firmware takes one of these by the board (auto_initramfs=1): initramfs8 with kernel8.img (Pi 4 and Zero 2 W), initramfs_2712 with kernel_2712.img (Pi 5)
 INITRAMFS = {"v8": "initramfs8", "2712": "initramfs_2712"}
 # Of Raspberry Pi OS, in its initramfs: the first start grows the card and gives it an identifier of its own with these. A new one must have them.
 INITRAMFS_STOCK = ("scripts/local-premount/resize_early", "scripts/local-bottom/set_partuuid", "scripts/local-bottom/imager_fixup",
@@ -334,8 +335,8 @@ def scope(profile, target, with_plugin, voice="none"):
 def effective(config, kind):
     """The lines of config.txt a board of this kind takes (MATCHES), and, as a second list, the lines it may or
     may not take: those under a filter that cannot be told from here (HDMI:x, EDID=, gpioN=, a serial number,
-    tryboot, board-type=, [none] and what follows it). Model filters replace each other; [all] ends every filter."""
-    model, other, take, unsure = None, False, [], []
+    tryboot, unknown board types, [none] and what follows it). Model filters replace each other; [all] ends every filter."""
+    model, zero2w, other, take, unsure = None, False, False, [], []
     for line in config.splitlines():
         s = line.strip()
         if not s or s.startswith("#"):
@@ -344,13 +345,15 @@ def effective(config, kind):
         if m:
             f = m.group(1).strip().lower()
             if f == "all":
-                model, other = None, False
+                model, zero2w, other = None, False, False
+            elif f == "board-type=0x12":
+                zero2w = True
             elif f in MODEL_FILTERS:
                 model = f
             else:
                 other = True
             continue
-        if model is not None and model not in MATCHES[kind]:
+        if (zero2w and kind != "pi02") or (model is not None and model not in MATCHES[kind]):
             continue
         (unsure if other else take).append(s)
     return take, unsure
@@ -1562,7 +1565,7 @@ class Checks:
                 if [s for s in sound if s.startswith("dtoverlay=wm8960-soundcard")] != [want] or \
                         [s for s in sound if not s.startswith(("dtoverlay=wm8960-soundcard", "dtoverlay=i2s-mmap"))]:
                     bad.append("config.txt: a %s board does not take exactly the WM8960 overlay (%s)" % (kind, ", ".join(sound) or "none"))
-            elif board in MATCHES[kind]:
+            elif board == kind or (board != "pi02" and board in MATCHES[kind]):
                 if sound != [want]:
                     bad.append("config.txt: a %s board takes %s, not exactly %s" % (kind, ", ".join(sound) or "no sound overlay", want))
                 for w in ("enable_uart=1", "dtparam=i2c_arm=on", "dtparam=i2s=on"):
@@ -1599,9 +1602,10 @@ class Checks:
                 bad.append("%s.dtb: the WM8960's I2S (label i2s) is not the block that drives the clocks (i2s_clk_producer)" % name)
             if self.codec == "ti" and not sym.get("i2s_clk_consumer"):
                 bad.append("%s.dtb has no I2S block that takes its clocks from the codec (i2s_clk_consumer)" % name)
-            if not set(fdt.strings(base.props.get("compatible", b""))) & set(self.row["compatible"]):
+            models = {c for c in self.row["compatible"] if c.startswith("raspberrypi,")}
+            if not set(fdt.strings(base.props.get("compatible", b""))) & models:
                 bad.append("%s.dtb says it is %s, not one of %s" % (name, fdt.strings(base.props.get("compatible", b"")),
-                                                                    ", ".join(self.row["compatible"])))
+                                                                    ", ".join(sorted(models))))
         return bad
 
     def _overlay_says(self, overlay):

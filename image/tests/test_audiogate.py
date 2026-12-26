@@ -24,6 +24,7 @@ import payload  # noqa: E402  pylint: disable=wrong-import-position
 
 BOARD = {"pi4": ("raspberrypi,4-model-b", "brcm,bcm2711"), "pi5": ("raspberrypi,5-model-b", "brcm,bcm2712"),
          "pi5d0": ("raspberrypi,5-model-b-d0", "brcm,bcm2712"), "pi400": ("raspberrypi,400", "brcm,bcm2711"),
+         "pi3": ("raspberrypi,3-model-b", "brcm,bcm2837"),
          "cm4": ("raspberrypi,4-compute-module", "brcm,bcm2711"), "pi02": ("raspberrypi,model-zero-2-w", "brcm,bcm2837")}
 
 
@@ -101,7 +102,9 @@ class Gate(unittest.TestCase):
     # ---- the board ---------------------------------------------------------------------------------
 
     def test_another_board(self):
-        for board in ("pi400", "cm4", "pi02", "pi5" if self.row["board"] == "pi4" else "pi4"):
+        for board in ("pi400", "cm4", "pi3", "pi4", "pi5", "pi02"):
+            if board == self.row["board"]:
+                continue
             with self.subTest(board):
                 self.on(board, "Raspberry Pi " + board)
                 self.refuses("this unit is Raspberry Pi %s. Write the image made for this board and sound card" % board)
@@ -230,7 +233,11 @@ class Pi5WmGate(Pi4WmGate):
     target = "pi5-wm8960"
 
 
-del Gate                    # only its four kinds are run
+class Zero2wWmGate(Pi4WmGate):
+    target = "zero2w-wm8960"
+
+
+del Gate                    # only its five kinds are run
 
 
 if __name__ == "__main__":

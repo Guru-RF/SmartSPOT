@@ -34,7 +34,7 @@ jobs:
         run: image/tests/run
       - name: shellcheck
         run: image/tests/run --lint
-      - name: The four images and the settings build.sh refuses (nothing is built)
+      - name: The five images and the settings build.sh refuses (nothing is built)
         run: |
           set -o pipefail
           image/release/plan-all | tee -a "$GITHUB_STEP_SUMMARY"

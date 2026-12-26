@@ -38,6 +38,8 @@ DMR, D-STAR and Fusion need a voice codec; the repository contains none. The def
 
 ## Build an SD card image
 
+[Choose one of five SmartSPOT 1.1.0 images](docs/GUIDE.md#which-image) by Raspberry Pi and sound card. The TI images are `pi4-ti` and `pi5-ti`. The WM8960 images are `pi4-wm8960`, `pi5-wm8960` and `zero2w-wm8960`. The commands below build the default `legacy` image for local use.
+
 The image creator in [`image/`](image/README.md) turns a pinned Raspberry Pi OS Lite (64-bit, Debian 13 “Trixie”) into a ready-to-write card with SmartSPOT built and installed. It needs no root: it runs inside a rootless `podman` container.
 
 ```sh
@@ -49,7 +51,7 @@ image/verify image/out/smartspot-<version>-rpi-arm64.img.xz
 
 Write the image to a card and boot the Pi from it; the software is already installed. On the local network, open the unit’s address on port 80. The setup page works before a callsign is set. Once the daemon is ready, the same address opens the Monitor. Sign in with the unit’s setup code to set the callsign, configure links and adjust the radio. For a screenless unit, the first boot writes `SMARTSPOT-ACCESS.txt` to the boot partition. Shut the unit down before removing the card to read it. [Card setup and discovery](image/README.md#finding-a-unit-that-has-no-screen)
 
-**Status.** This is the source of SmartSPOT 1.0.0. Whether an image switches on the HDMI console and the boot logo is in the [image README](image/README.md#building). Phone PTT and a second radio for full duplex remain design proposals. [Status and open hardware checks](docs/STATUS.md) · [Original architecture and implementation notes](docs/ARCHITECTURE.md)
+**Status.** This is the source of SmartSPOT 1.1.0. Whether an image switches on the HDMI console and the boot logo is in the [image README](image/README.md#building). Phone PTT and a second radio for full duplex remain design proposals. [Status and open hardware checks](docs/STATUS.md) · [Original architecture and implementation notes](docs/ARCHITECTURE.md)
 
 ## Build the daemon from source
 

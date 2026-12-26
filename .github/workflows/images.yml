@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SmartSPOT: the four SD card images of image/targets.conf (four boards and sound cards, each with the vocoder
-# plugin and with pico2wave, en-US: version 1.0.0 has no image without them), built, verified, bundled with their sources and checked. Only
+# SmartSPOT: the five SD card images of image/targets.conf (five boards and sound cards, each with the vocoder
+# plugin and with pico2wave, en-US: version 1.1.0 has no image without them), built, verified, bundled with their sources and checked. Only
 # when started by hand. Read-only rights, no secret, no credentials kept by the checkout, every action pinned by
 # its commit. An image is uploaded
 # (as an artifact of the run, kept 14 days) only when image/release/eligible says yes, and is checked again from its
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: Release build (only on the tag v1.0.0, clean); otherwise test images named smartspot-TEST-…
+        description: Release build (only on the tag v1.1.0, clean); otherwise test images named smartspot-TEST-…
         type: boolean
         default: false
       runner:
@@ -50,7 +50,7 @@ jobs:
         run: |
           set -o pipefail
           image/release/runner-setup --probe | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: The four images, and what build.sh refuses (nothing is built)
+      - name: The five images, and what build.sh refuses (nothing is built)
         run: |
           set -o pipefail
           if [ "$SMARTSPOT_RELEASE" = 1 ]; then image/release/plan-all --release; else image/release/plan-all; fi |
@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [pi4-ti, pi5-ti, pi4-wm8960, pi5-wm8960]
+        target: [pi4-ti, pi5-ti, pi4-wm8960, pi5-wm8960, zero2w-wm8960]
     env:
       SMARTSPOT_TARGET: ${{ matrix.target }}
       SMARTSPOT_VOCODER: mbelib-neo
@@ -97,7 +97,7 @@ jobs:
           set -o pipefail
           SMARTSPOT_WORK="$SMARTSPOT_SCRATCH/work" image/release/verify-built "$SMARTSPOT_SCRATCH/out/$NAME.img.xz" |
             tee "$SMARTSPOT_SCRATCH/out/$NAME.verify.txt"
-      - name: The vocoder plugin and pico2wave are in it (every image of 1.0.0 has both; none goes on without them)
+      - name: The vocoder plugin and pico2wave are in it (every image of 1.1.0 has both; none goes on without them)
         run: |
           out=$SMARTSPOT_SCRATCH/out
           case $NAME in *-ambe) ;; *) echo "$NAME is not an -ambe image"; exit 1 ;; esac

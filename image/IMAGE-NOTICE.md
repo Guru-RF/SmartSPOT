@@ -2,10 +2,9 @@
 
 This text is installed in every image as
 `/usr/share/doc/smartspot/IMAGE-NOTICE.md`. The decisions that let an image
-of version 1.0.0 be uploaded at all are in
-`/opt/smartspot/image/release/DECISIONS.md` (2026-12-25). The owner released
-1.0.0 then, without a prior boot of these exact images. Board testing
-follows publication.
+of version 1.1.0 be uploaded at all are in
+`/opt/smartspot/image/release/DECISIONS.md` (2026-12-26). The owner ordered
+publication without a prior boot. Board testing follows publication.
 
 The build that made a given image, its digests and its pins are in the
 `….manifest.txt` written next to it.
@@ -26,8 +25,8 @@ image.
   `/opt/smartspot`. Its original code is GPL-3.0-or-later
   (`/opt/smartspot/LICENSE`, the owner's choice of December 2026); an image
   built from older source has no licence file there.
-  The notices of the code ported into it are below. Version 1.0.0 is
-  released on the owner's decision of 2026-12-25
+  The notices of the code ported into it are below. Version 1.1.0 is
+  released on the owner's decision of 2026-12-26
   (`image/release/DECISIONS.md`); a boot of that exact image was not
   required first.
 - **The onboarding** (`/usr/local/lib/smartspot-setup`): Python, what runs is
@@ -50,7 +49,7 @@ image.
   Whoever hands this image out publishes the source packages for that list
   next to it. The build and `image/release/bundle` collect them, each at
   exactly its version, into the image's `….bundle/` (its `sources/` and
-  `check.txt`). For version 1.0.0 that bundle's volumes go on the GitHub
+  `check.txt`). For version 1.1.0 that bundle's volumes go on the GitHub
   Release next to the image, kept for as long as the image is offered and
   for at least three years (`image/release/DECISIONS.md`). Distribution
   archives do not keep old versions; the Release is the copy that is kept.

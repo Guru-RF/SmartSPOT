@@ -31,7 +31,7 @@ class NewCard(unittest.TestCase):
                 self.assertEqual(text.count("\n#freq_tx "), 1)
 
     def test_an_image_for_the_older_boards_has_the_uhf_channel(self):
-        for target in ("pi4-wm8960", "pi5-wm8960", "legacy"):
+        for target in ("pi4-wm8960", "pi5-wm8960", "zero2w-wm8960", "legacy"):
             with self.subTest(target):
                 self.assertEqual(self.of(target)[1], {"freq_rx": ["434.9250"], "freq_tx": ["434.9250"], "band": ["auto"]})
 

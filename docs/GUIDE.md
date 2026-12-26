@@ -3,18 +3,16 @@
 SmartSPOT turns a Raspberry Pi with a SmartSPOT radio board into an analog FM
 hotspot: what it does and how you use it on the air is in the
 [README](../README.md). This page is about the SD card images of version
-1.0.0: which one to take, how to check it, and where the rest is written
+1.1.0: which one to take, how to check it, and where the rest is written
 down.
 
-Version 1.0.0 is released from the tag `v1.0.0`. The decisions are in
-[`image/release/DECISIONS.md`](../image/release/DECISIONS.md). The four
-images are built on GitHub from that tag; board testing follows publication
-and was not required first. You can also build an image yourself:
-[image/README.md](../image/README.md#building).
+The five images will be built from the tag `v1.1.0`. Board testing follows
+publication ([release decisions](../image/release/DECISIONS.md)). You can
+also [build an image yourself](../image/README.md#building).
 
 ## Which image
 
-There are four, one for each Raspberry Pi and SmartSPOT board. An image is
+There are five, one for each Raspberry Pi and SmartSPOT board. An image is
 made for exactly that pair and starts the hotspot program only there.
 
 | your Raspberry Pi | your SmartSPOT board | image |
@@ -23,9 +21,15 @@ made for exactly that pair and starts the hotspot program only there.
 | Pi 5 | 5th generation (TI TLV320AIC3204 codec) | `pi5-ti` |
 | Pi 4 Model B | 4th generation or older (WM8960 codec) | `pi4-wm8960` |
 | Pi 5 | 4th generation or older (WM8960 codec) | `pi5-wm8960` |
+| Pi Zero 2 W | 4th generation or older (WM8960 codec) | `zero2w-wm8960` |
 
-There is no release image for another board (a Pi 3, a Pi Zero 2 W, a Pi 400
-or a Compute Module).
+There is no TI image for the Zero 2 W. There are no release images for a
+Pi 3, Pi 400 or Compute Module.
+
+What changed since 1.0.0:
+
+- Raspberry Pi Zero 2 W, WM8960 board: smartspot-1.1.0-zero2w-wm8960-ambe.img.xz. The Pi 4 and Pi 5 images are the other four.
+- The hotspot sends the sub-audio data frame under the voice unless the config sets [subaudio] enable = false. Version 1.0.0 left that off. The frame is unchanged. PortaRF decoded a frame sent on the air on 2026-12-25.
 
 ## What is in a release image
 
@@ -45,13 +49,13 @@ or a Compute Module).
 
 ## The file, and checking it
 
-An image is named `smartspot-1.0.0-<target>-ambe.img.xz`, for example
-`smartspot-1.0.0-pi5-ti-ambe.img.xz`. Next to it is
-`smartspot-1.0.0-<target>-ambe.img.xz.sha256`. Download both into the same
+An image is named `smartspot-1.1.0-<target>-ambe.img.xz`, for example
+`smartspot-1.1.0-pi5-ti-ambe.img.xz`. Next to it is
+`smartspot-1.1.0-<target>-ambe.img.xz.sha256`. Download both into the same
 directory and check the image **before** you write it to a card:
 
 ```sh
-sha256sum -c smartspot-1.0.0-pi5-ti-ambe.img.xz.sha256
+sha256sum -c smartspot-1.1.0-pi5-ti-ambe.img.xz.sha256
 ```
 
 It has to answer `OK`. If it does not, download the image again and do not
@@ -71,11 +75,8 @@ Then write the card and start the unit:
 
 SmartSPOT can send a short data frame under the voice of what it transmits:
 its callsign, the mode, the talkgroup, a signal report and the station that
-is heard. Builds from the current source send it by default. Set
-`enable = false` in `[subaudio]` to turn it off. The published 1.0.0 images
-still default to off.
+is heard. Set `enable = false` in `[subaudio]` to turn it off.
 
-PortaRF decoded a frame sent on the air on 2026-12-25.
 The on-air format is in [SUBAUDIO.md](SUBAUDIO.md), which is meant to be
 enough to build a receiver from.
 
@@ -90,17 +91,17 @@ every frame.
 
 Nothing is published while a gate is open. Once every gate of
 `image/release/gates.conf` has been cleared by reviewed commits and the tag
-`v1.0.0` exists, two commands publish the four images:
+`v1.1.0` exists, two commands publish the five images:
 
 ```sh
-gh workflow run images.yml --ref v1.0.0 -f release=true
-gh workflow run release.yml --ref main -f version=1.0.0 -f run_id=<the number of that images.yml run>
+gh workflow run images.yml --ref v1.1.0 -f release=true
+gh workflow run release.yml --ref main -f version=1.1.0 -f run_id=<the number of that images.yml run>
 ```
 
-The first builds, verifies and uploads the four images as artifacts of its
+The first builds, verifies and uploads the five images as artifacts of its
 run (kept 14 days). The second builds nothing: it stops with an error while
 any gate is open, and otherwise fetches those artifacts, checks them again
-and creates the GitHub Release `v1.0.0`. To see which gates are open without
+and creates the GitHub Release `v1.1.0`. To see which gates are open without
 starting anything:
 
 ```sh

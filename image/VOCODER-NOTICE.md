@@ -63,6 +63,6 @@ or passed on in any particular country, nor that it may not. An image offered
 for download can be downloaded from anywhere. Whoever uses or hands on this
 image decides for themselves whether they may do so where they are.
 
-Every image of version 1.0.0 has the plugin. A test build without it (a
+Every image of version 1.1.0 has the plugin. A test build without it (a
 `-nocodec` image, made only when asked for, never a release) contains no
 speech codec at all; its digital modes need a DV stick.

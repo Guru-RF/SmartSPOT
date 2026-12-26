@@ -665,8 +665,8 @@ class Bundle(unittest.TestCase):
 
 
 class Eligible(unittest.TestCase):
-    NAME = "smartspot-1.0.0-pi4-ti-ambe"
-    MANIFEST = ("name:            %s\nbuild:           release 1.0.0 (image/release/VERSION; the commit of the tag v1.0.0)\n"
+    NAME = "smartspot-1.1.0-pi4-ti-ambe"
+    MANIFEST = ("name:            %s\nbuild:           release 1.1.0 (image/release/VERSION; the commit of the tag v1.1.0)\n"
                 "target:          pi4-ti (board pi4, codec ti, sound card audiosensepi, overlay smartspot-ti-aic3204 under [pi4])\n"
                 "speech:          pico2wave (libttspico-utils, Debian non-free) with its en-US data; [audio] tts_cmd empty, so\n"
                 "vocoder:         software plugin (AMBE+2, AMBE), built in the image from source fetched from its repositories by commit:\n"
@@ -678,7 +678,7 @@ class Eligible(unittest.TestCase):
             "vocoder  open  artifact  ambe  the vocoder\nhardware-pi4-ti  open  release  pi4-ti  on its board\n"
 
     def judge(self, stage="artifact", manifest=MANIFEST, verify=VERIFY, bundle=None, gates=GATES):
-        return eligible.judge(stage, manifest, verify, bundle, eligible.read_gates(gates), "1.0.0")
+        return eligible.judge(stage, manifest, verify, bundle, eligible.read_gates(gates), "1.1.0")
 
     def test_nothing_is_eligible_with_a_gate_open(self):
         r = self.judge()
@@ -701,7 +701,7 @@ class Eligible(unittest.TestCase):
         def verified(v):
             return [ok for ok, line in self.judge(verify=v) if line.startswith("image/verify")][0]
         self.assertTrue(verified(self.VERIFY))
-        self.assertFalse(verified(self.VERIFY.replace("image: " + self.NAME, "image: smartspot-1.0.0-pi5-ti-ambe")))
+        self.assertFalse(verified(self.VERIFY.replace("image: " + self.NAME, "image: smartspot-1.1.0-pi5-ti-ambe")))
         self.assertFalse(verified(self.VERIFY.replace("target: pi4-ti", "target: legacy")))
         self.assertFalse(verified(self.VERIFY.replace("vocoder: the plugin", "vocoder: none")))
         self.assertFalse(verified(self.VERIFY.replace("0 failed", "1 failed")))
@@ -713,16 +713,16 @@ class Eligible(unittest.TestCase):
         def named(m):
             return [ok for ok, line in self.judge(manifest=m) if line.startswith("a release build")][0]
         self.assertTrue(named(self.MANIFEST))
-        self.assertFalse(named(self.MANIFEST.replace("release 1.0.0", "TEST build, not a release")))
-        self.assertFalse(named(self.MANIFEST.replace(self.NAME, "smartspot-TEST-1.0.0-pi4-ti-ambe")))
-        self.assertFalse(named(self.MANIFEST.replace("1.0.0", "1.0.1")))
+        self.assertFalse(named(self.MANIFEST.replace("release 1.1.0", "TEST build, not a release")))
+        self.assertFalse(named(self.MANIFEST.replace(self.NAME, "smartspot-TEST-1.1.0-pi4-ti-ambe")))
+        self.assertFalse(named(self.MANIFEST.replace("1.1.0", "1.0.1")))
         self.assertFalse(named(self.MANIFEST.replace("pi4-ti", "pi3-ti")) and
                          [ok for ok, line in self.judge(manifest=self.MANIFEST.replace("pi4-ti", "pi3-ti")) if line.startswith("made for")][0])
 
     def test_the_words_asked_of_verify_are_those_payload_writes(self):
         self.assertEqual(payload.scope("public", "pi4-ti", True), "(profile: public, target: pi4-ti, vocoder: the plugin)")
         self.assertEqual(payload.scope("public", "pi5-wm8960", False), "(profile: public, target: pi5-wm8960, vocoder: none)")
-        name = "smartspot-1.0.0-pi5-wm8960-nocodec"
+        name = "smartspot-1.1.0-pi5-wm8960-nocodec"
         m = self.MANIFEST.replace(self.NAME, name).replace("pi4-ti (board pi4, codec ti", "pi5-wm8960 (board pi5, codec wm8960")
         v = "image: %s.img.xz\n\n21 checks, 0 failed %s\n\nverify: everything holds\n" % (name, payload.scope("public", "pi5-wm8960", False, "pico"))
         self.assertTrue([ok for ok, line in self.judge(manifest=m, verify=v) if line.startswith("image/verify")][0])
@@ -741,7 +741,7 @@ class Eligible(unittest.TestCase):
                              "an image verified with --voice %s taken for one of the release" % voice)
 
     def test_no_release_image_without_pico2wave(self):
-        """Every image of version 1.0.0 speaks with pico2wave (en-US): one whose manifest says anything else is never eligible."""
+        """Every image of version 1.1.0 speaks with pico2wave (en-US): one whose manifest says anything else is never eligible."""
         def speaks(m):
             return [ok for ok, line in self.judge(manifest=m) if line.startswith("it speaks with pico2wave")][0]
         self.assertTrue(speaks(self.MANIFEST))
@@ -752,11 +752,11 @@ class Eligible(unittest.TestCase):
         self.assertFalse(speaks(self.MANIFEST.replace(line + "\n", "")))
 
     def test_no_release_image_without_the_plugin(self):
-        """Version 1.0.0 is the four -ambe images: one without the plugin is never eligible, whatever else holds."""
+        """Version 1.1.0 is the five -ambe images: one without the plugin is never eligible, whatever else holds."""
         def plugin(m):
             return [ok for ok, line in self.judge(manifest=m) if line.startswith("the vocoder plugin is in it")][0]
         self.assertTrue(plugin(self.MANIFEST))
-        nocodec = self.MANIFEST.replace(self.NAME, "smartspot-1.0.0-pi4-ti-nocodec")
+        nocodec = self.MANIFEST.replace(self.NAME, "smartspot-1.1.0-pi4-ti-nocodec")
         self.assertFalse(plugin(nocodec))
         self.assertFalse([ok for ok, line in self.judge(manifest=nocodec) if line.startswith("a release build")][0])
         self.assertFalse(plugin(self.MANIFEST.replace("software plugin (AMBE+2, AMBE), built in the image from source fetched from its "
@@ -773,12 +773,12 @@ class Eligible(unittest.TestCase):
 
     def test_a_test_build_is_shown_what_it_would_be_asked_and_is_never_eligible(self):
         name = "smartspot-TEST-41fc4e0-x-pi4-ti-ambe"
-        m = self.MANIFEST.replace(self.NAME, name).replace("release 1.0.0 (image/release/VERSION; the commit of the tag v1.0.0)",
+        m = self.MANIFEST.replace(self.NAME, name).replace("release 1.1.0 (image/release/VERSION; the commit of the tag v1.1.0)",
                                                            "TEST build, not a release")
         cleared = "\n".join(l.replace(" open ", " cleared:2027-01-01:abc123 ") for l in self.GATES.splitlines()) + "\n"
         r = self.judge(stage="release", manifest=m, verify=self.VERIFY.replace(self.NAME, name), gates=cleared)
         said = {line.split(":")[0]: ok for ok, line in r}
-        self.assertFalse(said["a release build of 1.0.0 named as one"])
+        self.assertFalse(said["a release build of 1.1.0 named as one"])
         self.assertTrue(said["made for a target of image/targets.conf"])
         self.assertTrue([ok for ok, line in r if line.startswith("image/verify of this image, as profile: public, target: pi4-ti")][0])
         self.assertTrue(any(line.startswith("gate vocoder ") for _, line in r), "the -ambe gate is asked of an -ambe test build")
@@ -796,9 +796,13 @@ class Eligible(unittest.TestCase):
         self.assertEqual(
             {g[0] for g in gates},
             {"source-cleared", "firmware-terms", "trademark", "source-hosting", "vocoder-distribution",
-             "hardware-pi4-ti", "hardware-pi5-ti", "hardware-pi4-wm8960", "hardware-pi5-wm8960", "release-decision"})
-        for gate, state, _when, _applies, _what in gates:
-            self.assertTrue(state.startswith("cleared:2026-12-25:image/release/DECISIONS.md"), gate)
+             "hardware-pi4-ti", "hardware-pi5-ti", "hardware-pi4-wm8960", "hardware-pi5-wm8960",
+             "hardware-zero2w-wm8960", "release-decision"})
+        for gate, state, when, applies, _what in gates:
+            date = "2026-12-26" if gate in ("hardware-zero2w-wm8960", "release-decision") else "2026-12-25"
+            self.assertEqual(state, "cleared:%s:image/release/DECISIONS.md" % date, gate)
+            if gate.startswith("hardware-"):
+                self.assertEqual((when, applies), ("release", gate.removeprefix("hardware-")))
 
     def test_the_command_says_no_and_exits_1(self):
         d = tmpdir(self)

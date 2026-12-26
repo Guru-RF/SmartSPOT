@@ -26,10 +26,10 @@ plan() { env -i PATH="$PATH" HOME="${HOME:-/nonexistent}" GIT_OPTIONAL_LOCKS=0 "
 
 mapfile -t targets < <(awk '!/^#/ && NF >= 8 { print $1 }' "$IMAGE_DIR/targets.conf")
 [ "${#targets[@]}" -gt 0 ] || { echo "FAIL  image/targets.conf names no target"; exit 1; }
-# Version 1.0.0 is these four targets, each with the vocoder plugin, and no other image: a release without the
+# Version 1.1.0 is these five targets, each with the vocoder plugin, and no other image: a release without the
 # plugin is refused below. (A test build without it is still made when asked for; it is no part of the matrix.)
-[ "${targets[*]}" = "pi4-ti pi5-ti pi4-wm8960 pi5-wm8960" ] ||
-    { echo "FAIL  image/targets.conf names ${targets[*]}, not the four targets of 1.0.0"; failed=1; }
+[ "${targets[*]}" = "pi4-ti pi5-ti pi4-wm8960 pi5-wm8960 zero2w-wm8960" ] ||
+    { echo "FAIL  image/targets.conf names ${targets[*]}, not the five targets of 1.1.0"; failed=1; }
 vocoder=mbelib-neo kind=ambe
 # Each speaks with pico2wave (en-US), and has no Piper voice. A test build of images.yml asks for it
 # (SMARTSPOT_PICO=1); a release has it without being asked, which is what is planned here with --release.

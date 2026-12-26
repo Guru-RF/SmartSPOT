@@ -25,7 +25,7 @@ STATUS = "/run/smartspot-audio/status"
 COMPATIBLE = "/sys/firmware/devicetree/base/compatible"
 MODEL = "/sys/firmware/devicetree/base/model"
 ASOUND = "/proc/asound"
-BOARDS = {"pi4": "a Raspberry Pi 4 Model B", "pi5": "a Raspberry Pi 5"}
+BOARDS = {"pi4": "a Raspberry Pi 4 Model B", "pi5": "a Raspberry Pi 5", "pi02": "a Raspberry Pi Zero 2 W"}
 CODECS = {"ti": "the TI TLV320AIC3204 of the 5th-generation board",
           "wm8960": "the WM8960 of the 4th-generation and older boards"}
 KEYS = ("target", "board", "codec", "card", "overlay", "compatible")
@@ -120,7 +120,8 @@ def decide(env, wait=0, sleep=time.sleep):
     if hw is None:
         return False, "%s is not there or incomplete: this image does not say what it was made for" % HARDWARE
     said, model = board(env)
-    want = [c for c in hw["compatible"].split("|") if c]
+    # The Zero 2 W and Pi 3 share brcm,bcm2837. Only a board identifier can authorise startup.
+    want = [c for c in hw["compatible"].split("|") if c.startswith("raspberrypi,")]
     if not set(said) & set(want):
         return False, ("this image (%s) was made for %s with %s; this unit is %s. Write the image made for this "
                        "board and sound card to the card" % (hw["target"], BOARDS[hw["board"]], CODECS[hw["codec"]], model))

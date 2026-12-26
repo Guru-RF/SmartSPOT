@@ -1,4 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Decisions for version 1.1.0
+
+## release-decision and hardware-zero2w-wm8960
+
+On 2026-12-26 the owner ordered SmartSPOT 1.1.0 built and published from
+`v1.1.0`, including the Raspberry Pi Zero 2 W image for the WM8960 board.
+A missing boot is not a halt for any of the five images. Testing on each
+board, including a Raspberry Pi Zero 2 W with a WM8960 board, follows
+publication.
+
+What changed since 1.0.0:
+
+- Raspberry Pi Zero 2 W, WM8960 board: smartspot-1.1.0-zero2w-wm8960-ambe.img.xz. The Pi 4 and Pi 5 images are the other four.
+- The hotspot sends the sub-audio data frame under the voice unless the config sets [subaudio] enable = false. Version 1.0.0 left that off. The frame is unchanged. PortaRF decoded a frame sent on the air on 2026-12-25.
+
 # Decisions for version 1.0.0
 
 Recorded 2026-12-25, because the owner asked for the four images of version

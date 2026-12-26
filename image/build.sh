@@ -25,7 +25,7 @@
 #         smartspot-TEST-<version>-<target>-<vocoder>      a target of targets.conf, any build but a release
 #         smartspot-<release>-<target>-<vocoder>           a release (SMARTSPOT_RELEASE=1; image/release/README.md)
 #   with -DEV or -PRIVATE-BENCH after it for those profiles; <vocoder> is "ambe" or "nocodec". A release
-#   is always "ambe": version 1.0.0 is the four targets of targets.conf with the vocoder plugin, and no other.
+#   is always "ambe": version 1.1.0 is the five targets of targets.conf with the vocoder plugin, and no other.
 #
 # What is in the image is in customize.sh; what a headless owner does with it
 # is in README.md.
@@ -65,7 +65,7 @@
 #
 # Environment:
 #   SMARTSPOT_TARGET=legacy         the board and the sound card (image/targets.conf): pi4-ti, pi5-ti, pi4-wm8960,
-#                                   pi5-wm8960. "legacy": the WM8960 overlay for every board, as before (Pi Zero 2 W).
+#                                   pi5-wm8960, zero2w-wm8960. "legacy": the WM8960 overlay for every board.
 #   SMARTSPOT_VOCODER=none          mbelib-neo: the software vocoder plugin (AMBE+2, AMBE) in the image, built from
 #                                   mbelib-neo and pffft-neo, which the build fetches by commit (pins.conf) and
 #                                   checks file by file. Whether such an image may be handed out, and where, is
@@ -876,7 +876,7 @@ tidy() {
             printf 'pico2wave: %s  /usr/bin/pico2wave (libttspico-utils %s)\n' "$(sha256sum "$MNT/usr/bin/pico2wave" | cut -d' ' -f1)" \
                 "$(in_image dpkg-query -W -f='${Version}' libttspico-utils)"
         fi
-        printf 'initramfs: %s  /boot/firmware/initramfs8 (Pi 4)\n' "$(sha256sum "$FW/initramfs8" | cut -d' ' -f1)"
+        printf 'initramfs: %s  /boot/firmware/initramfs8 (Pi 4 and Zero 2 W)\n' "$(sha256sum "$FW/initramfs8" | cut -d' ' -f1)"
         printf 'initramfs: %s  /boot/firmware/initramfs_2712 (Pi 5)\n' "$(sha256sum "$FW/initramfs_2712" | cut -d' ' -f1)"
         printf 'sound overlay: %s  /boot/firmware/overlays/%s.dtbo\n' "$(sha256sum "$FW/overlays/$(overlay_of).dtbo" | cut -d' ' -f1)" "$(overlay_of)"
         printf 'wm8960 modules: %s\n' "$(find "$MNT/lib/modules" -name 'snd-soc-wm8960*' -path '*updates*' | sed "s|^$MNT||" | sort | tr '\n' ' ')"

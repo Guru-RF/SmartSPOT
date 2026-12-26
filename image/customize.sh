@@ -93,7 +93,12 @@ if [ "$TARGET" != legacy ]; then
     read -r _ T_BOARD T_CODEC T_CARD T_OVERLAY T_KERNEL _ T_COMPAT < <(awk -v t="$TARGET" '!/^#/ && $1 == t' "$SRC/image/targets.conf") || true
     [ -n "$T_CODEC" ] && [ -n "$T_COMPAT" ] || fail "target '$TARGET' is not in image/targets.conf"
     case $T_CODEC in ti | wm8960) ;; *) fail "target $TARGET: codec '$T_CODEC'" ;; esac
-    case $T_BOARD in pi4 | pi5) ;; *) fail "target $TARGET: board '$T_BOARD'" ;; esac
+    case $T_BOARD in
+        pi4) BOARD_NAME="Raspberry Pi 4 Model B" ;;
+        pi5) BOARD_NAME="Raspberry Pi 5" ;;
+        pi02) BOARD_NAME="Raspberry Pi Zero 2 W" ;;
+        *) fail "target $TARGET: board '$T_BOARD'" ;;
+    esac
 fi
 
 # --- 1. packages ------------------------------------------------------------------------------------
@@ -631,7 +636,6 @@ systemctl disable serial-getty@ttyS0.service >/dev/null 2>&1 || true
 need_i2c=1 need_i2s=1
 ! grep -q '^dtparam=i2c_arm=on' "$CONFIG_TXT" || need_i2c=0
 ! grep -q '^dtparam=i2s=on' "$CONFIG_TXT" || need_i2s=0
-case $T_BOARD in pi4) BOARD_NAME="Raspberry Pi 4 Model B" ;; pi5) BOARD_NAME="Raspberry Pi 5" ;; *) BOARD_NAME="" ;; esac
 case $T_CODEC in ti) CODEC_NAME="the TI TLV320AIC3204 (5th-generation board)" ;; *) CODEC_NAME="the WM8960 (4th-generation and older boards)" ;; esac
 {
     printf '\n# --- SmartSPOT image ---\n[all]\n'
@@ -641,13 +645,12 @@ case $T_CODEC in ti) CODEC_NAME="the TI TLV320AIC3204 (5th-generation board)" ;;
     if [ "$TARGET" = legacy ]; then
         printf '# The WM8960 Audio HAT.\ndtoverlay=i2s-mmap\ndtoverlay=wm8960-soundcard\n'
     else
-        # One sound overlay, under the filter of the one board this image is for ([pi4] or [pi5]); the filter is
-        # closed again at once. On any other board no sound overlay is loaded: no card, and smartspot-audio-gate
-        # does not start the hotspot program. (No i2s-mmap: the firmware of this image has no such overlay.)
+        # Close the model filter at once. CM0 also reads [pi02], so restrict it to the Zero 2 W's type.
         printf '# This image (%s) is for a %s with %s.\n' "$TARGET" "$BOARD_NAME" "$CODEC_NAME"
-        printf '# Its sound overlay is loaded on that board only; on any other the image has no sound card\n'
-        printf '# and does not start its hotspot program (smartspot-audio-gate).\n'
-        printf '[%s]\ndtoverlay=%s\n[all]\n' "$T_BOARD" "$T_OVERLAY"
+        printf '# smartspot-audio-gate checks the board and sound card before starting the hotspot.\n'
+        printf '[%s]\n' "$T_BOARD"
+        [ "$T_BOARD" != pi02 ] || printf '[board-type=0x12]\n'
+        printf 'dtoverlay=%s\n[all]\n' "$T_OVERLAY"
     fi
     printf '# --- end of SmartSPOT image ---\n'
 } >>"$CONFIG_TXT"
@@ -684,7 +687,7 @@ for u in $SCREEN_UNITS; do systemctl is-enabled --quiet "$u" || fail "$u is not 
 
 # The logo while the unit starts: Debian's Plymouth, with the theme of image/plymouth/smartspot. It has to be in the
 # initramfs, and so has the display's driver (the hook smartspot-kms), so both of them are made anew: the firmware
-# takes initramfs8 on a Pi 4 and initramfs_2712 on a Pi 5, and every image has both. Four packages come, nothing else
+# takes initramfs8 on a Pi 4 or Zero 2 W and initramfs_2712 on a Pi 5, and every image has both. Four packages come, nothing else
 # changes (checked). plymouth-label and plymouth-themes are left out: the theme writes no text.
 before=$(dpkg-query -W -f='${Package} ${Version}\n' | sort)
 kept=/tmp/initramfs-before

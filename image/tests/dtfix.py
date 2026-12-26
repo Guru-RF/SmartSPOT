@@ -76,9 +76,12 @@ def board(compatible, producer, consumer, i2s=None, drop=()):
 
 
 # The device trees of the boards, by file name (image/targets.conf names them), shaped as those of the firmware.
+ZERO2W = board(("raspberrypi,model-zero-2-w", "brcm,bcm2837"), PI4_I2S, PI4_I2S)
 BOARDS = {
     "bcm2711-rpi-4-b": board(("raspberrypi,4-model-b", "brcm,bcm2711"), PI4_I2S, PI4_I2S),
     "bcm2712-rpi-5-b": board(("raspberrypi,5-model-b", "brcm,bcm2712"), PI5_PRODUCER, PI5_CONSUMER),
     "bcm2712d0-rpi-5-b": board(("raspberrypi,5-model-b", "brcm,bcm2712"), PI5_PRODUCER, PI5_CONSUMER),
+    "bcm2710-rpi-zero-2-w": ZERO2W,
+    "bcm2710-rpi-zero-2": ZERO2W,
     "bcm2712-d-rpi-5-b": board(("raspberrypi,5-model-b-d0", "brcm,bcm2712"), PI5_PRODUCER, PI5_CONSUMER),
 }

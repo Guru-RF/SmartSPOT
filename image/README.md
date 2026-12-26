@@ -10,12 +10,9 @@ that runs on the unit (`setup/`, `systemd/`, `etc/`), its tests (`tests/`) and
 this manual. Where the design and parts of the code come from is in
 [PROVENANCE.md](PROVENANCE.md).
 
-**Status: version 1.0.0 in preparation; the images of this directory are
-built and checked offline only.** Private test cards built from earlier
-versions of this directory were used on the maintainer's own bench; that is
-no test of these images. None of the four images below has been started on
-hardware, and none has a physical acceptance yet
-([release/gates.conf](release/gates.conf)). What was and was not tested is at
+**Version 1.1.0 is in preparation.** The owner approved release of all
+five images without a prior boot. Board testing follows publication
+([release decisions](release/DECISIONS.md)). The checks are described at
 the end.
 
 ## What it is for
@@ -29,8 +26,9 @@ and starts the hotspot program only there (see *One board, one sound card*):
 | `pi5-ti` | Raspberry Pi 5 | 5th generation, TI TLV320AIC3204 | `audiosensepi` | `smartspot-ti-aic3204` |
 | `pi4-wm8960` | Raspberry Pi 4 Model B | 4th generation and older, WM8960 | `wm8960soundcard` | `wm8960-soundcard` (the driver's) |
 | `pi5-wm8960` | Raspberry Pi 5 | 4th generation and older, WM8960 | `wm8960soundcard` | `wm8960-soundcard` |
+| `zero2w-wm8960` | Raspberry Pi Zero 2 W | 4th generation and older, WM8960 | `wm8960soundcard` | `wm8960-soundcard` |
 
-Each image of version 1.0.0 has the software vocoder plugin (`-ambe`: DMR,
+Each image of version 1.1.0 has the software vocoder plugin (`-ambe`: DMR,
 Fusion DN and D-STAR without a DV stick; [VOCODER-NOTICE.md](VOCODER-NOTICE.md));
 there is no release image without it. Each also speaks its announcements
 with pico2wave, in English (`pico2wave -l en-US`; the package
@@ -67,8 +65,8 @@ with pico2wave fails.
 |---|---|
 | System | Raspberry Pi OS Lite, 64-bit (arm64), Debian 13 "Trixie"; the exact base image is pinned in `pins.conf` |
 | Hardware | SA818 radio module on the serial port, and the board's codec as above |
-| Kernels | the two in the base image (`rpi-v8` for the Pi 4, `rpi-2712` for the Pi 5): the TI codec's drivers are the kernel's own; a WM8960 image builds the WM8960 driver for both |
-| Other boards | Pi 400, Compute Modules, Pi 500, Pi 3 and Pi Zero 2 W are not among them: an image does not start the hotspot program there |
+| Kernels | the two in the base image (`rpi-v8` for the Pi 4 and Zero 2 W, `rpi-2712` for the Pi 5): the TI codec's drivers are the kernel's own; a WM8960 image builds the WM8960 driver for both |
+| Other boards | Pi 400, Compute Modules, Pi 500 and Pi 3 have no release image, and an image does not start the hotspot program there |
 
 `SMARTSPOT_TARGET=legacy` (the default of `build.sh`, for compatibility) still
 builds the earlier image: the WM8960 overlay on every board, no board check,
@@ -80,24 +78,25 @@ never a release.
 image/build.sh
 ```
 
-That builds the legacy image, the default. The four images of version 1.0.0
+That builds the legacy image, the default. The five images of version 1.1.0
 are built with `SMARTSPOT_TARGET=<target> SMARTSPOT_VOCODER=mbelib-neo
 SMARTSPOT_PICO=1`; what each of them is and carries (each also speaks with
 pico2wave, en-US):
 
 | image (release name; a test build is `smartspot-TEST-<version>-…`) | board | sound card | vocoder plugin (AMBE+2, AMBE) | its notices, in `/usr/share/doc/smartspot/` |
 |---|---|---|---|---|
-| `smartspot-1.0.0-pi4-ti-ambe` | Pi 4 Model B | TI TLV320AIC3204 | yes: mbelib-neo v2.6.15 with pffft-neo | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` (six files) |
-| `smartspot-1.0.0-pi5-ti-ambe` | Pi 5 | TI TLV320AIC3204 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
-| `smartspot-1.0.0-pi4-wm8960-ambe` | Pi 4 Model B | WM8960 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
-| `smartspot-1.0.0-pi5-wm8960-ambe` | Pi 5 | WM8960 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
+| `smartspot-1.1.0-pi4-ti-ambe` | Pi 4 Model B | TI TLV320AIC3204 | yes: mbelib-neo v2.6.15 with pffft-neo | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` (six files) |
+| `smartspot-1.1.0-pi5-ti-ambe` | Pi 5 | TI TLV320AIC3204 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
+| `smartspot-1.1.0-pi4-wm8960-ambe` | Pi 4 Model B | WM8960 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
+| `smartspot-1.1.0-pi5-wm8960-ambe` | Pi 5 | WM8960 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
+| `smartspot-1.1.0-zero2w-wm8960-ambe` | Pi Zero 2 W | WM8960 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
 
 Every image also has the package list and the licences of the onboarding
 (`packages.txt`, `LICENSES/`) there, and the source that goes with it is
 written beside it (`….sources/`, and the bundle of *release/README.md*). In
 every image, the same: **the HDMI console and the boot logo are switched on**
 (their units are enabled, and Plymouth with the logo is in both of the files a
-unit starts from, `initramfs8` for a Pi 4 and `initramfs_2712` for a Pi 5: *A
+unit starts from, `initramfs8` for a Pi 4 or Zero 2 W and `initramfs_2712` for a Pi 5: *A
 screen and a keyboard at the unit*), and `vc4.force_hotplug=1` is on the
 kernel's command line. `verify` looks at all of that in the finished image and
 not at its sources. No image is a release until
@@ -125,7 +124,7 @@ It writes to `image/out/` (or `SMARTSPOT_OUT`):
 
 NAME is `smartspot-TEST-<version>-<target>-ambe` for a test build (`-nocodec`
 for one without the plugin, made only when asked for),
-`smartspot-1.0.0-<target>-ambe` only for a release build
+`smartspot-1.1.0-<target>-ambe` only for a release build
 (`SMARTSPOT_RELEASE=1`, from the tagged commit; [release/README.md](release/README.md)),
 and `smartspot-<version>-rpi-arm64` for the legacy image. `image/build.sh --plan`
 says what a set of settings would build, without building.
@@ -139,7 +138,7 @@ image/release/bundle image/out/smartspot-TEST-<version>-pi5-ti-ambe.img.xz
 `release/verify-built` runs `image/verify` with what the image's manifest
 says it was built as (`--target pi5-ti --vocoder mbelib-neo --plugin-sha256
 <the plugin's digest> --ti-output-max 139 --voice pico` here);
-`release/plan-all` prints the names of the four images and checks the
+`release/plan-all` prints the names of the five images and checks the
 settings `build.sh` has to refuse (a release without the plugin and one
 without pico2wave among them), without building anything.
 
@@ -183,13 +182,16 @@ profile stops the build.
 
 An image of the table above carries `/etc/smartspot-image/hardware`: the
 board, the codec, the sound card and the overlay it was made for. Its
-`config.txt` loads the overlay under that board's filter (`[pi4]` or `[pi5]`)
-only. At every start `smartspot-audio-gate`, a second condition of
+`config.txt` loads the overlay under `[pi4]`, `[pi5]` or `[pi02]`. The Zero 2 W
+image also uses `[board-type=0x12]` because Compute Module 0 reads `[pi02]`
+too ([model filters](https://www.raspberrypi.com/documentation/computers/config_txt.html#model-filters)).
+At every start `smartspot-audio-gate`, a second condition of
 `smartspotd.service`, lets the hotspot program start only when
 
 - the board's device tree says it is one of the image's
-  (`raspberrypi,4-model-b`; `raspberrypi,5-model-b` or
-  `raspberrypi,5-model-b-d0`);
+  (`raspberrypi,4-model-b`, `raspberrypi,5-model-b`, `raspberrypi,5-model-b-d0`
+  or `raspberrypi,model-zero-2-w`). The Zero 2 W and Pi 3 share
+  `brcm,bcm2837`, so that string alone cannot identify the board.
 - the image's sound card is there, by its ALSA id (it waits up to 15 seconds
   for it);
 - on a TI image, `smartspot-ti-audio.service` passed in this boot, on that card;
@@ -1510,7 +1512,7 @@ machine down and does nothing with it, and the targets it would start are masked
 - **No hardware.** None of the images of the table above has been booted on
   a Pi; earlier private test cards were, on the maintainer's bench, which
   says nothing about these. Untested there: the first boot itself; for each
-  of the four pairs, the codec, its overlay and its route on the real board
+  of the five pairs, the codec, its overlay and its route on the real board
   (the TI set-up and its capture check, the WM8960 driver; on the Pi 5 the
   I2S block of the RP1 for either); the gate on a board the image is not for;
   the serial port, the Wi-Fi radio in access-point mode (brcmfmac), switching

@@ -345,8 +345,10 @@ class Image(unittest.TestCase):
         """config.txt as customize.sh leaves it: the WM8960 for every board, or the image's overlay under its board's filter."""
         if self.row is None:
             return self.BASE_CONFIG + "dtoverlay=wm8960-soundcard\n"
-        return self.BASE_CONFIG + "# SmartSPOT: this image is for one board and one sound card (image/targets.conf)\n[%s]\ndtoverlay=%s\n[all]\n" % (
-            self.row["board"], self.row["overlay"])
+        filters = "[%s]\n" % self.row["board"]
+        if self.row["board"] == "pi02":
+            filters += "[board-type=0x12]\n"
+        return self.BASE_CONFIG + filters + "dtoverlay=%s\n[all]\n" % self.row["overlay"]
 
     def screen(self):
         """What a screen at the unit needs: the console's units switched on, Plymouth with the theme, and the two initramfses."""
@@ -1393,16 +1395,13 @@ class Developer(Image):
 
 
 class MatrixImage:
-    """The images for one board and one sound card (image/targets.conf): what each of the four has to hold."""
+    """The images for one board and one sound card (image/targets.conf): what each of the five has to hold."""
 
     def pin_overlay(self, data):
         """Put this overlay in place of the image's, and pin it: only what it says counts."""
         self.put("overlays/%s.dtbo" % self.row["overlay"], data, fw=True)
         key = "PIN_TI_AIC3204_DTBO_SHA256" if self.codec == "ti" else "PIN_WM8960_DTBO_SHA256"
         payload.PINS[key] = hashlib.sha256(data).hexdigest()
-
-    def other(self, board=None, codec=None):
-        return "%s-%s" % (board or self.row["board"], codec or self.codec)
 
     def test_it_passes_as_what_it_is(self):
         out = io.StringIO()
@@ -1413,8 +1412,9 @@ class MatrixImage:
         self.assertGreaterEqual(self.checks(target="legacy", vocoder="none").run(io.StringIO()), 2)
 
     def test_it_is_not_the_image_of_the_other_board_or_the_other_codec(self):
-        for t in (self.other(board="pi5" if self.row["board"] == "pi4" else "pi4"),
-                  self.other(codec="wm8960" if self.codec == "ti" else "ti")):
+        for t in payload.TARGETS:
+            if t == self.target:
+                continue
             with self.subTest(t):
                 c = self.checks(target=t)
                 self.assertTrue(c.check_hardware())
@@ -1450,7 +1450,7 @@ class MatrixImage:
 
     def test_the_bus_or_the_serial_port_off_for_the_board(self):
         self.put("config.txt", self.config_txt().replace("dtparam=i2s=on\n", "[pi4]\n[pi5]\ndtparam=i2s=on\n[all]\n"), fw=True)
-        if self.row["board"] == "pi4":
+        if self.row["board"] != "pi5":
             self.fails("firmware", "does not take dtparam=i2s=on")
 
     # the overlay itself
@@ -1478,7 +1478,7 @@ class MatrixImage:
         name = self.row["dtbs"][-1]
         for label in ("i2c1", "sound", "vdd_3v3_reg", "gpio" if self.codec == "ti" else "i2s"):
             with self.subTest(label):
-                self.put(name + ".dtb", dtfix.board(("raspberrypi,%s-model-b" % self.row["board"][2], "x"),
+                self.put(name + ".dtb", dtfix.board(self.row["compatible"][:1],
                                                     dtfix.PI4_I2S, dtfix.PI4_I2S, drop=(label,)), fw=True)
                 self.fails("firmware", "does not fit %s.dtb: it needs %s" % (name, label))
 
@@ -1662,6 +1662,19 @@ class Pi5Wm8960(WmImage, Image):
     target = "pi5-wm8960"
 
 
+class Zero2wWm8960(WmImage, Image):
+    target = "zero2w-wm8960"
+
+    def test_compute_module_zero_also_reads_pi02(self):
+        self.put("config.txt", self.config_txt().replace("[board-type=0x12]\n", ""), fw=True)
+        self.fails("firmware", "a cm0 board takes dtoverlay=wm8960-soundcard too")
+
+    def test_a_shared_soc_does_not_identify_the_board(self):
+        name = self.row["dtbs"][0]
+        self.put(name + ".dtb", dtfix.board(("raspberrypi,3-model-b", "brcm,bcm2837"), dtfix.PI4_I2S, dtfix.PI4_I2S), fw=True)
+        self.fails("firmware", "%s.dtb says it is ['raspberrypi,3-model-b'" % name)
+
+
 class AmbeImage:
     """An image that asked for the vocoder plugin (SMARTSPOT_VOCODER=mbelib-neo): public, and with it."""
     vocoder = "mbelib-neo"
@@ -1716,6 +1729,10 @@ class Pi4Wm8960Ambe(AmbeImage, Image):
 
 class Pi5Wm8960Ambe(AmbeImage, Image):
     target = "pi5-wm8960"
+
+
+class Zero2wWm8960Ambe(AmbeImage, Image):
+    target = "zero2w-wm8960"
 
 
 class Pi4TiAmbeKristin(Image):
@@ -2038,17 +2055,21 @@ class LegacyAndTheMatrix(Image):
                 self.assertRaises(ValueError, self.checks, **kw)
 
     def test_the_matrix_as_the_checks_read_it(self):
-        self.assertEqual(sorted(payload.TARGETS), ["pi4-ti", "pi4-wm8960", "pi5-ti", "pi5-wm8960"])
+        self.assertEqual(list(payload.TARGETS), ["pi4-ti", "pi5-ti", "pi4-wm8960", "pi5-wm8960", "zero2w-wm8960"])
         for t, r in payload.TARGETS.items():
             board, codec = t.split("-")
+            if board == "zero2w":
+                board = "pi02"
             self.assertEqual((r["board"], r["codec"]), (board, codec))
             self.assertEqual(r["card"], {"ti": "audiosensepi", "wm8960": "wm8960soundcard"}[codec])
             self.assertEqual(r["overlay"], {"ti": "smartspot-ti-aic3204", "wm8960": "wm8960-soundcard"}[codec])
-            self.assertEqual(r["kernel"], {"pi4": "v8", "pi5": "2712"}[board])
+            self.assertEqual(r["kernel"], {"pi4": "v8", "pi5": "2712", "pi02": "v8"}[board])
             self.assertEqual(r["dtbs"], {"pi4": ["bcm2711-rpi-4-b"],
-                                         "pi5": ["bcm2712-rpi-5-b", "bcm2712d0-rpi-5-b", "bcm2712-d-rpi-5-b"]}[board])
+                                         "pi5": ["bcm2712-rpi-5-b", "bcm2712d0-rpi-5-b", "bcm2712-d-rpi-5-b"],
+                                         "pi02": ["bcm2710-rpi-zero-2-w", "bcm2710-rpi-zero-2"]}[board])
             self.assertEqual(r["compatible"], {"pi4": ["raspberrypi,4-model-b"],
-                                               "pi5": ["raspberrypi,5-model-b", "raspberrypi,5-model-b-d0"]}[board])
+                                               "pi5": ["raspberrypi,5-model-b", "raspberrypi,5-model-b-d0"],
+                                               "pi02": ["raspberrypi,model-zero-2-w", "brcm,bcm2837"]}[board])
 
 
 class ConfigFilters(unittest.TestCase):

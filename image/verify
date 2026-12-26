@@ -4,7 +4,7 @@
 # SmartSPOT: look into a finished image and check what is really in it.
 #
 #   image/verify FILE.img.xz [--profile public|dev|bench] [--dev-keys FILE]
-#                            [--target legacy|pi4-ti|pi5-ti|pi4-wm8960|pi5-wm8960] [--vocoder none|mbelib-neo]
+#                            [--target legacy|pi4-ti|pi5-ti|pi4-wm8960|pi5-wm8960|zero2w-wm8960] [--vocoder none|mbelib-neo]
 #                            [--plugin-sha256 HEX] [--hostname per-unit|NAME] [--ti-output-max STEPS] [--voice none|kristin|pico]
 #
 # --target and --vocoder say what the image was built as (SMARTSPOT_TARGET,
