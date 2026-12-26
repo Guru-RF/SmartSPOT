@@ -135,6 +135,7 @@ It forks the proven module structure of **AetherLink270-Base** (its hardware-abs
 | `announce.c/.h` | voice/CW announcements over RF (TG change, connect/IP, status, ident, parrot) |
 | `control.c/.h` | local UNIX-socket sink (the `127.0.0.1:10000` / `hotspot_dtmf` equivalent) |
 | `meter.c/.h` | level and spectrum of samples, for the audio meter of the Control page (main thread; §6) |
+| `remote.c/.h` | somebody at a phone or a computer in the place of the radio: their sessions, the key, and the sound each way (main thread; §6) |
 | `standby.c/.h` | closes the channel, when nobody would be cut off, while the whole unit is about to go down (main thread; §9) |
 | `state.c/.h` | shared live-state snapshot → `/run/smartspotd-state.json` (BLE feed keys) |
 
@@ -525,6 +526,20 @@ The Control page shows how loud the sound is and where between 0 and 8 kHz, for 
 - **Nothing old**: switching on begins with an empty ring, a gap or the end of a transmission begins a new window, and a side without samples has no level (`idle`, `none`). Was the main loop held up for more than 0.3 s, then what waits in the ring is from before that, and is left out.
 - **Slow clients** cost nobody else anything: a reading that would have to wait is not sent, sound goes only as far ahead as the page has said that it got (20 blocks).
 - **Tickets**: the control port has no sign-in of its own for a browser of the setup pages. Every start of listening goes the way of the Radio tab first (session, token, origin; controller; `radio.sock`, root only): `listen <32 hex>` puts a number in that this port takes once, within ten seconds.
+
+### A remote operator (`remote.c`, `control.c`)
+
+The page at `/app/` (`web/app/`), or another program, in the place of the radio: it hears the channel and can take the key. The messages are in docs/API.md, 7.2, and the model behind them in docs/REMOTEPTT.md.
+
+- **For the engine it is a local over.** `remote.c` opens and closes a squelch of its own with `engine_on_cos()`, and what the operator says goes in where the receiver's does (`engine_on_radio_rx()`), and to the transmitter (`radio_push_tx_audio()`). So it goes to the links, waits and ends as a local over does, without a second way through the engine. The engine asks for one thing (`remote_over()`, marked `REMOTE-PTT`): the generation of this over's audio, and that it goes out at once, since there is no carrier that a CTCSS tone or a DTMF digit could be in.
+- **The radio comes first.** The key is taken only when `engine_uses()`, the squelch and the engine's state say that nobody has the channel. When the squelch opens meanwhile, the operator's over ends and the radio's begins, with what it said from its first block on.
+- **No key for ever**: two seconds without a frame, or five minutes. After a key-up the transmitter stays on until what is queued went out (`through()`).
+- **Nobody hears themselves.** An operator hears the receiver's own packets, and what is written for the transmitter (the audio meter's `audio_tap_t`), coded once for all of them. Who has the key gets none of it, nor the periods that were still on their way when the key went up; and the coder begins anew before they hear again, because its first packet would carry the end of the last one. The tone, the data under the voice and the pre-emphasis are taken out of that copy first.
+- **What comes in is checked**: mono, 20 ms, at most 512 bytes, of this session, while it has the key, and no faster than anybody speaks (a second more than the time that went by). A packet goes on to the links as it is.
+- **Who**: `control.c` opens a session for a connection with the daemon's login or with a ticket. The setup service leaves one on `radio.sock` (`remote <32 hex>`) for who is signed in there; one for listening opens no session. A second session, or one more operator, changes nothing for who has the key.
+- **What waits for it**: the Radio page, as for anything that transmits. It is told by `control_remote_keyed()`, since the engine itself only sees a local over.
+
+Tests: `tests/radio/test_remote.c` (the control port, the engine, the radio and the transmitter as they are, each voice a tone of its own pitch), `image/tests/test_apppage.py`, `tests/web/dial_test.js`, `ptt_test.js`, `sound_test.js` and `app_test.js`; and `tests/remote/run`, the whole program and the setup pages in a container, with the board and the reflector of `tests/apply`: an over from a phone and the answer, through the HTTPS frontend too, the radio that takes the key, a phone that is gone.
 
 ### What the S-meter is read for (`smeter_*` in `[radio.*]`, `web/app.js` `smLevel()`)
 

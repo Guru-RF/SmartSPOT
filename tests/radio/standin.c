@@ -51,6 +51,9 @@ static rig_ctl_t TI[] = {
 	{ .name = "AGC Right Switch", .max = 1, .count = 1 },
 };
 
+static control_t *hears;
+static void to_control(const uint8_t *opus, int len) { control_on_radio_rx(hears, opus, len); }
+
 /* The links of the configuration, as main.c makes them, and the slots they are on. */
 static void links_of(const config_t *c)
 {
@@ -180,6 +183,9 @@ int main(int argc, char **argv)
 	control_t *c = control_new(&R.cfg, R.eng, R.audio);
 	if (!rc || !c) { t_log_dump(); return 2; }
 	radioctl_set_control(rc, c);
+	control_set_radio(c, R.mgr);            /* somebody can talk from there in place of the radio, and hears it */
+	hears = c;
+	rig_on_rx = to_control;
 	printf("ready\n");
 	struct timespec next;
 	clock_gettime(CLOCK_MONOTONIC, &next);

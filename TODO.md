@@ -1,8 +1,9 @@
 # SmartSPOT — TODO / backlog
 
-Open items only. The radio and remote-PTT entries were checked against the source
-on 2026-12-20. The control contract is [`docs/API.md`](docs/API.md), the remote-PTT
-proposal [`docs/REMOTEPTT.md`](docs/REMOTEPTT.md), and what 1.0.0 has and its open
+Open items only. The radio entries were checked against the source on 2026-12-20,
+the remote-PTT entries on 2026-12-26. The control contract is
+[`docs/API.md`](docs/API.md), the model of remote PTT
+[`docs/REMOTEPTT.md`](docs/REMOTEPTT.md), and what 1.0.0 has and its open
 hardware acceptance are in [`docs/STATUS.md`](docs/STATUS.md).
 
 Each entry has a kind:
@@ -56,23 +57,30 @@ Each entry has a kind:
       17 = Q ([`docs/API.md`](docs/API.md) §10). Offline worker and codec tests do
       not show that a remote radio accepted the speech.
 
-## Remote PTT (phone app)
+## Remote PTT (`/app/`)
 
-- [ ] **Daemon remote PTT** · Open; needs a product decision on power
-      confirmation. Design and implement authenticated remote PTT and
-      bidirectional session audio, with local-RF arbitration, timeout and
-      mix-minus. Decide explicitly whether remote sessions may confirm a power
-      request.
-      *Why:* there is no UDP session, PTT grant or virtual COS in the daemon.
-      The browser `listen` stream is receive-only. A local PTT keyup confirms a
-      daemon power request, so letting a remote keyup do the same changes who
-      can authorize power.
-- [ ] **Phone app** · Deferred. After the daemon contract and authorization policy
-      are settled, build a mobile client and verify mic uplink, received audio,
-      grant/deny, pre-emption and session loss against that daemon.
-      *Why:* the tracked client is the browser dashboard. The browser-only
-      Tailscale join and private HTTPS reach the existing pages; they are neither
-      a mobile PTT client nor its listener.
+- [ ] **Remote operator on the air** · Bench-only. On a unit with private HTTPS, talk
+      from a phone and from a computer. Listen on a second receiver and on the link
+      for the beginning and the end of each over, its level and its delay. Key up on a
+      radio while the phone talks, take the phone off its network while it talks, and
+      set the channel with the dial. Write down the browsers.
+      *Why:* the page and its socket ([`docs/API.md`](docs/API.md) §7.2) were tested
+      offline only, with a pretended radio and a tone for a microphone.
+- [ ] **Policy of a remote key** · Open; for the owner to confirm or change. As built
+      the local radio takes the key from a remote operator, a second operator never
+      does, a key is let go after two seconds without sound or five minutes, and a
+      remote key is refused while a power request waits for its confirmation.
+      *Why:* the design left the order and the power confirmation open
+      ([`docs/REMOTEPTT.md`](docs/REMOTEPTT.md) §7). A local PTT keyup confirms a
+      daemon power request; letting a remote keyup do the same would change who can
+      authorize power.
+- [ ] **UDP for the remote sound** · Deferred until the delay of the WebSocket is heard
+      on a real network. The design is in [`docs/REMOTEPTT.md`](docs/REMOTEPTT.md)
+      §3 and §4.
+- [ ] **Native phone app** · Deferred. The socket and the sign-in are documented for
+      it, and a browser can install `/app/` meanwhile.
+      *Why:* a page cannot hold a key while the phone is locked, and needs a browser
+      that can code Opus.
 
 ## Management and updates
 

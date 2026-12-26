@@ -169,16 +169,17 @@ def state(status):
     return backend, ""
 
 
-def asset(env, name):
-    """(bytes, content type) of one of the dashboard's files; None when it is not there or not one of them."""
-    if name not in FILES:
+def asset(env, name, files=FILES):      # pylint: disable=dangerous-default-value
+    """(bytes, content type) of one of the dashboard's files, or of another page's (apppage.FILES); None when it is not there or
+    not one of them."""
+    if name not in files:
         return None
-    path = env.p(WEB_ROOT + "/" + FILES[name][0])
+    path = env.p(WEB_ROOT + "/" + files[name][0])
     try:
         if os.path.islink(path) or os.path.getsize(path) > MAX_FILE:
             return None
         with open(path, "rb") as f:
-            return f.read(MAX_FILE), FILES[name][1]
+            return f.read(MAX_FILE), files[name][1]
     except OSError:
         return None
 

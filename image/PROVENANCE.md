@@ -51,6 +51,13 @@ SmartSPOT's own markup. No TailChaser markup, text, script, logo or image is
 in SmartSPOT, nothing is loaded from elsewhere (the dashboard's two web-font
 links were removed), and the name on the pages is SmartSPOT's, as text.
 
+**The remote page.** `web/app/`, `image/setup/smartspot_setup/apppage.py` and their
+tests were written for SmartSPOT in December 2026, in the dashboard's colours. The
+icons are the drawing that `web/index.html` carries: `icon.svg` is that drawing byte
+for byte, `icon-192.png` and `icon-512.png` are pictures of it, and `icon-180.png` and
+`icon-full-512.png` have its mark on a full dark square, for a home screen that cuts
+a shape of its own.
+
 TailChaser has no release workflow (no CI); its one release was made by hand.
 Nothing here publishes anything either.
 

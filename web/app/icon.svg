@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+  <rect id="smartspot-outline" width="96" height="96" rx="23" fill="#6B5327"/>
+  <rect id="smartspot-tile" x="2.4" y="2.4" width="91.2" height="91.2" rx="20.6" fill="#12151A"/>
+  <g id="smartspot-link" fill="none" stroke="#F9B934" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M41 26L44.5 22.5A20.506 20.506 0 0 1 73.5 51.5L70 55"/>
+    <path d="M55 70L51.5 73.5A20.506 20.506 0 0 1 22.5 44.5L26 41"/>
+  </g>
+  <circle id="smartspot-spot" cx="48" cy="48" r="11" fill="#F9B934"/>
+</svg>

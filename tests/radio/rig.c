@@ -28,6 +28,7 @@ uint64_t rig_svx_at;
 int      rig_svx_selects;
 void   (*rig_heard)(const int16_t *lr, int frames);
 void   (*rig_on_ptt)(bool on);
+void   (*rig_on_rx)(const uint8_t *opus, int len);
 static _Atomic bool ptt_line;   /* the same, for the radio module's thread */
 const engine_link_t *rig_links;
 int      rig_n_links;
@@ -329,6 +330,7 @@ static void main_loop(rig_t *r)
 		for (int i = 0; i < n; i++) out.pkts = (out.pkts ^ pkt[i]) * 16777619u;
 		out.coded++;
 		engine_on_radio_rx(r->eng, pkt, n, gen);
+		if (rig_on_rx) rig_on_rx(pkt, n);
 	}
 	while (audio_digit_pop(r->audio, &idx, &d) == 0) {
 		if (out.n_digits < (int)sizeof out.digits - 1) out.digits[out.n_digits++] = d;

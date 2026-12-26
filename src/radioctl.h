@@ -40,6 +40,8 @@
  *                                         for nothing: the module has no part in it ([ctcss] software)
  *   listen <32 hex digits>                who comes to the control port with this number within ten seconds may listen,
  *                                         once (control.c: "listen"): nothing is sent or set, and nothing is played here
+ *   remote <32 hex digits>                the same for a remote session (control.c: "remote"): who comes with this number may
+ *                                         talk from there in place of the radio (remote.h). Nothing is keyed here
  *   test-start <id> one|two               the output test of engine.h, with one tone or with two at once, for
  *                                         ENGINE_TEST_MS at most. Without the word (a setup service from before there
  *                                         were two of them): the one, for ENGINE_TEST_OLD_MS. Who asks has to be there
@@ -62,7 +64,9 @@
  *
  *                     receiving  waiting   keyed     output  #09#    call    power   calibration  channel   codec    module's
  *                     (squelch)  announce. (a link,  test                            (the page's) being set stuck    channel
- *                                          announce.)                                                                not known
+ *                                          announce.,                                                                not known
+ *                                          a remote
+ *                                          operator)
  *   level input       yes        yes       yes       yes     no      yes     yes     no           no        no       yes
  *   level output      yes        yes       no        no      yes     yes     yes     no           no        no       yes
  *   levels (both)     yes        yes       no        no      no      yes     yes     no           no        no       yes
@@ -71,7 +75,7 @@
  *   cal-start         yes (1)    yes (2)   no        no      no      no      no      no           no        no       no
  *   parrot on         yes (5)    yes       no        no      no      no      no      no           no        no       no
  *   test-start        no         no        no        no      no      no      no      no           no        no       no
- *   get, smeter, listen, test-keep, test-stop, cal-keep/apply/done/stop, parrot off: always
+ *   get, smeter, listen, remote, test-keep, test-stop, cal-keep/apply/done/stop, parrot off: always
  *   while the channel is held closed for a unit that goes down (standby.h): nothing but what is always
  *
  *   (1) the over that is on ends there for the links, as when the squelch closes, and the rest of it goes to nobody,

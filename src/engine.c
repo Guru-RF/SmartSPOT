@@ -2127,6 +2127,8 @@ void engine_on_cos(engine_t *e, bool open)
             e->holding = true;
             e->ct_hold_until = mono_ms() + CTCSS_HOLD_MS;
         }
+        /* REMOTE-PTT */
+        remote_over(e->prev_gen, &e->ct_ok, &e->holding);
         /* auto-tune: a key-up during WAIT — or one that interrupts the prompt —
          * starts the measurement. Re-arm metering so the peak counts only this
          * over (resets any noise sampled earlier). */

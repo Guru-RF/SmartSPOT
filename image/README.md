@@ -896,6 +896,18 @@ alike. No SSH and no tunnel is needed for everyday use.
   played later. Nothing is recorded, nothing is sent, the browser's microphone is
   not used, and nothing on the air or on a link changes. The way to the browser
   is plain HTTP like everything here: who controls that network can hear along.
+- **The remote page, `/app/`** (*Remote* on the dashboard; `web/app/` in the source),
+  is the hotspot from a phone or a computer, with its microphone and speaker in the
+  place of a radio: a dial for the channel, the link and the talkgroup, and a button
+  to hold while talking. Its files are for anybody on that network; it does nothing before
+  it was given the setup code, the same one sign-in as everywhere here
+  (`POST /app/signin`), and a guest cannot hear, talk or change anything there. What it
+  sets, it sets through the same doors as the dashboard. For every session the
+  controller (`radio-remote`) gives smartspotd a number that is good once, for ten
+  seconds, and only with that somebody can take the key. A browser gives a page the
+  microphone, and lets it be installed, over HTTPS only: talking takes private HTTPS
+  (below), and at `http://` the page listens and says so. How another program does
+  the same is in `docs/API.md`, section 7.2.
 - **The Radio tab** is there for who is signed in, too: the receive level
   (dBFS: how far the converter is driven, not the deviation of a signal) with
   the input gain and its calibration, what the S-meter is read for, the output level, the output test, the firmware
@@ -1122,6 +1134,12 @@ The Radio tab's output test is not offered here unless the configuration says
 `output_test = on` in so many words: left out, it is for the unit's own network
 only; the parrot cannot be armed from here at all. Which way a page came is told by
 the socket it came in on, not by anything a browser or a frontend says.
+
+Somebody who has signed in can talk from here, with the remote page at `/app/`: it is
+the way in on which a browser gives a page its microphone. That keys the unit's
+transmitter from wherever they are. The hotspot program lets go of the key by itself
+when the sound stops for two seconds, after five minutes, and as soon as somebody
+is on the radio.
 
 Every certificate is in public logs (certificate transparency): the name
 `<unit>.<tailnet>.ts.net` can be read there by anybody. Reaching it cannot: that
@@ -1454,6 +1472,7 @@ loopback (`tests/test_harness.py` holds that; it is there for a reason).
 | `test_lanctl.py` | port 80 on the normal network, the controller's part: which addresses the pages may listen on, following them, the setup code and who is told it |
 | `test_lan.py` | port 80 on the normal network over HTTP: before and after signing in, the forms and what stays after a restart, links that come and go, the pages without the hotspot program |
 | `test_dash.py` | the one entry on port 80: where `/` leads and when, `/dashboard/` signed in and not, its files, the Monitor's read model for who is not signed in (which fields, that nothing such a browser does reaches the stand-in control port, one connection for all, its limits; the audio meter for them, its steps and limits), its WebSocket passed on for who is signed in (who gets it, what reaches the port, what cuts it), the setup network without any of it, the optional HTTPS frontend. Who talks on BrandMeister (the station's DMR id and the Talker Alias it sends) for a guest as on Control; nothing of the internal parrot for a guest |
+| `test_apppage.py` | the remote page behind the setup pages: its files for anybody and nothing else beside them, its sign-in (the right code, a wrong one, too many, another site), the number for each session (only for who is signed in, never the same twice, none after signing out), its WebSocket with sound in both directions and how that ends with the session, all of it through an HTTPS frontend, that the setup network has none of it, and that the service worker, the unit and the directory name the same files |
 | `test_links.py` | the Links tab behind the setup pages: `links.py` by itself (what it shows and never shows, what it takes, which lines it changes and that the rest stays byte for byte, what it refuses), the controller's three requests, and over HTTP who may read and change (signed in; not a guest, another site, another host name, a missing or old token, a session that was ended), that nothing else can be asked there, that an unchanged save is none, the setup network without it |
 | `test_buttons.py` | the Buttons tab behind the setup pages: `buttons.py` by itself (which links can be chosen, and that no alias list is needed for that; what is refused; what a button made from a retired alias says, and for every change under Links whether a button still goes where it went or does nothing and says why), where a link goes in the words of the hotspot program (`tests/radio/goes.txt`, asked of both), the controller's three requests and the file, and over HTTP who may. What a click sends: `tests/web/buttons_test.js` (`make test-web`); what the hotspot program makes of it: `tests/radio/test_select.c`; all of it together: the class `Buttons` of `tests/apply/test_rig.py` |
 | `test_retire.py` | the aliases and the `linger_sec` of the links taken out, once, when the controller starts on a unit that still has them (`retire.py`): which lines go (with the comment that goes on below one) and which stay byte for byte, the `linger_sec` of `[node]` among them, each button made from an alias to its number (on EchoLink to its station's callsign) where that can be told for sure and otherwise kept, doing nothing, with a word how to repair it; the copies of before, readable only by root and never written over; a second start that does nothing; going back with the copies; nothing to retire, no configuration, one that cannot be read, a write that fails half way, a save under Links afterwards that brings nothing back |
@@ -1480,6 +1499,11 @@ How the hotspot program closes the channel before the unit goes down
 by itself, and `tests/power/run` for all of it together, on the unit of
 `tests/apply`. There `systemctl` is a stand-in that writes down what would take a
 machine down and does nothing with it, and the targets it would start are masked.
+
+Somebody at `/app/` in the place of the radio (`src/remote.c`) is tested on that unit
+as well: `tests/remote/run`, from the sign-in on the page to the transmitter, the
+reflector and the sound that comes back, on the unit's own network and through the
+HTTPS frontend.
 
 ## Not tested, and other limits
 
