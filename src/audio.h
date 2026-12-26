@@ -44,6 +44,8 @@ typedef struct {
     float           ctcss_level_db; /* how loud a tone of this program's is made ([ctcss] level_db); not below 0: -16 */
     bool            subaudio;       /* the first radio sends a data frame under what it transmits ([subaudio] enable) */
     float           subaudio_level_db;  /* ... this loud ([subaudio] level_db); not below 0: -30 */
+    bool            subaudio_input; /* a station's own data frame is read on what the first radio receives, and goes
+                                     * no further ([subaudio] input) */
 } audio_layout_t;
 
 audio_t *audio_new(const audio_config_t *acfg, const audio_layout_t *layout);
@@ -156,6 +158,25 @@ void audio_ctcss_filter(audio_t *a, int radio_idx, bool on);
  * with its peak reserved under the ceiling as well. */
 #include "subaudio.h"
 void audio_subaudio(audio_t *a, int radio_idx, const subaudio_info_t *info);
+
+/* What a station says of itself with a data frame under its own voice, where the layout has it read. The audio thread
+ * looks for it in what the sound card gives, squelch open or not, but not while the radio transmits. A frame counts
+ * when it ends while the squelch is open or the end of that over is still coming in, and what is known lasts for that
+ * one opening of the squelch. For the main thread, without a lock; audio_rx_fd() says when something of it changed. */
+typedef struct {
+    bool     decode;                    /* it is read here: [subaudio] input, and a rate it can be read at */
+    char     call[SUBAUDIO_CALL + 1];   /* "": nobody has said who it is in this opening. All below but total is 0 then */
+    uint8_t  power, type;               /* as sent, 0: not said; subaudio_power_w(), subaudio_type_name() */
+    uint16_t firmware;                  /* ... subaudio_firmware() */
+    float    level_db;                  /* of the last frame's data as it came in: RMS, dBFS */
+    unsigned frames, total;             /* taken in this opening; since the start */
+    bool     placed;                    /* it has said where it is: */
+    int32_t  lat, lon;                  /* as sent: subaudio_degrees() */
+    uint8_t  ambiguity;                 /* 0 to 4 */
+    int64_t  heard;                     /* when that came in last, in seconds since 1970 */
+} audio_station_t;
+/* False, and *out is left alone: it is being written just now. Ask again. */
+bool audio_station(audio_t *a, int radio_idx, audio_station_t *out);
 
 /* Mixed announce: like audio_announce_play, but the clip is SUMMED on top of the
  * live network feed (it does not replace it) at `pct`% — for a TG follow-ID that

@@ -7,12 +7,16 @@
  * suppressed, and nothing of it lies on a CTCSS frequency. The format is this project's own and is written down in
  * docs/SUBAUDIO.md so that anybody can receive it; nothing here was taken from another program.
  *
- * Three parts, none of them with a lock, and none with an allocation after its init:
+ * And the other way: a station's radio can say who it is with the same signal under its own voice. That frame is
+ * TailChaser's, and is read here as its docs/SUBAUDIO-INPUT.md describes it.
+ *
+ * Four parts, none of them with a lock, and none with an allocation after its init:
  *
  *   subaudio_frame()    what is known, as the symbols of one frame
  *   subaudio_enc_t      those symbols as audio, added to what goes to the transmitter: one frame a little after the
  *                       transmission began, and one more after every pause, for as long as it lasts
  *   subaudio_clear_t    a high-pass for the voice, so that nothing of it is where the data is
+ *   subaudio_dec_t      a station's own frame, found in what the receiver gives
  *
  * Like the CTCSS tone, the data is added after the pre-emphasis and after the limiter (audio.c), with its peak taken
  * off the speech ceiling first. */
@@ -126,5 +130,43 @@ typedef struct { subaudio_sec_t sec[SUBAUDIO_CLEAR_SECTIONS]; } subaudio_clear_t
 
 void subaudio_clear_init(subaudio_clear_t *c, int rate);
 void subaudio_clear_run(subaudio_clear_t *c, int16_t *pcm, int n, int stride);
+
+/* ---- a station's own frame ----
+ * What a station's radio sends under its own voice while it talks: the signal above, a header that says version 1, and
+ * another body. It comes in kinds: the station about itself, and, when its operator wants that, where it is. What this
+ * receiver takes, and what it drops, is in docs/SUBAUDIO.md, "A station's own frame". */
+#define SUBAUDIO_V_STATION 1            /* the version of it; SUBAUDIO_VERSION above is a node about itself */
+#define SUBAUDIO_ABOUT     0            /* its kinds */
+#define SUBAUDIO_WHERE     1
+
+typedef struct {
+    uint8_t  kind;                      /* SUBAUDIO_ABOUT or SUBAUDIO_WHERE: what is not of it is 0 */
+    char     call[SUBAUDIO_CALL + 1];   /* never "" */
+    uint8_t  power, type;               /* as sent, 0: not said; subaudio_power_w(), subaudio_type_name() */
+    uint16_t firmware;                  /* ... subaudio_firmware() */
+    int32_t  lat, lon;                  /* as sent: subaudio_degrees() */
+    uint8_t  ambiguity;                 /* 0 to 4: how much the operator took off the position */
+    float    level_db;                  /* how loud the data came in: its RMS, dBFS */
+    int      mended;                    /* bits that were put right */
+} subaudio_heard_t;
+
+/* What its numbers stand for. Watts; 0: not said. The name of a type of radio; "" for one that has none here. The
+ * firmware as "1.2.3"; "": not said. Degrees, north and east positive: of a latitude `of` is 90, of a longitude 180. */
+#define SUBAUDIO_FIRMWARE 9             /* "31.31.63" and a 0 */
+double      subaudio_power_w(uint8_t power);
+const char *subaudio_type_name(uint8_t type);
+void        subaudio_firmware(uint16_t firmware, char out[SUBAUDIO_FIRMWARE]);
+double      subaudio_degrees(int32_t v, int of);
+
+typedef struct subaudio_dec subaudio_dec_t;
+
+/* NULL: no memory, or not one of 8000, 16000, 32000 and 48000 samples a second. */
+subaudio_dec_t *subaudio_dec_new(int rate);
+void            subaudio_dec_free(subaudio_dec_t *d);
+/* What comes next does not follow on from what was heard: a frame that was on its way is dropped. */
+void            subaudio_dec_reset(subaudio_dec_t *d);
+/* n samples, every `stride`-th of pcm. True when a station's frame ended in them: *out is what it said. A frame that is
+ * damaged beyond repair, of a node (version 0), or of a kind that is not known here is none, and leaves *out alone. */
+bool            subaudio_dec_run(subaudio_dec_t *d, const int16_t *pcm, int n, int stride, subaudio_heard_t *out);
 
 #endif /* SMARTSPOT_SUBAUDIO_H */

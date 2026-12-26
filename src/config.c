@@ -139,6 +139,7 @@ void config_defaults(config_t *cfg)
     /* [subaudio]: send a data frame under the voice by default */
     cfg->subaudio.enable       = true;
     cfg->subaudio.level_db     = -30.0f;
+    cfg->subaudio.input        = false;     /* and do not listen for a station's own */
 
     /* [dtmf] */
     cfg->dtmf.enabled        = true;
@@ -769,6 +770,7 @@ static int apply_kv(config_t *cfg, const char *section, char *key, char *val, in
     }
     if (!strcmp(section, "subaudio")) {
         if (!strcmp(key, "enable")) { if (parse_bool(val, &cfg->subaudio.enable)) goto badbool; }
+        else if (!strcmp(key, "input")) { if (parse_bool(val, &cfg->subaudio.input)) goto badbool; }
         else if (!strcmp(key, "level_db")) {
             float db;
             if (parse_float(val, &db) || !(db >= -45.0f && db <= -20.0f)) {

@@ -86,7 +86,7 @@ HDRS   := $(wildcard *.h) $(wildcard $(SRC)/*.h)
 
 .PHONY: test gate-red norm-red norm-parity tx-parity meter-red auto-red rail-red over-red rssi-red monitors-red linger-red band-red rev6-red select-red codes-red tone-red loud-red parrot-red live-red onset-red squelch-red reply-red cut-red defaults-red clean standin
 standin: $(BUILD)/standin
-test: $(BUILD)/test_gate $(BUILD)/test_radio $(BUILD)/test_cal $(BUILD)/test_norm $(BUILD)/test_smeter $(BUILD)/test_meter $(BUILD)/test_tap $(BUILD)/test_over $(BUILD)/test_rssi $(BUILD)/test_monitors $(BUILD)/test_linger $(BUILD)/test_band $(BUILD)/test_select $(BUILD)/test_codes $(BUILD)/test_tone $(BUILD)/test_together $(BUILD)/test_loud $(BUILD)/test_parrot $(BUILD)/test_live $(BUILD)/test_onset $(BUILD)/test_squelch $(BUILD)/test_reply $(BUILD)/test_defaults $(BUILD)/test_ctcss $(BUILD)/test_emphasis $(BUILD)/test_subaudio
+test: $(BUILD)/test_gate $(BUILD)/test_radio $(BUILD)/test_cal $(BUILD)/test_norm $(BUILD)/test_smeter $(BUILD)/test_meter $(BUILD)/test_tap $(BUILD)/test_over $(BUILD)/test_rssi $(BUILD)/test_monitors $(BUILD)/test_linger $(BUILD)/test_band $(BUILD)/test_select $(BUILD)/test_codes $(BUILD)/test_tone $(BUILD)/test_together $(BUILD)/test_loud $(BUILD)/test_parrot $(BUILD)/test_live $(BUILD)/test_onset $(BUILD)/test_squelch $(BUILD)/test_reply $(BUILD)/test_defaults $(BUILD)/test_ctcss $(BUILD)/test_emphasis $(BUILD)/test_subaudio $(BUILD)/test_station
 	@mkdir -p $(BUILD)/tmp
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_gate
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_radio
@@ -114,8 +114,9 @@ test: $(BUILD)/test_gate $(BUILD)/test_radio $(BUILD)/test_cal $(BUILD)/test_nor
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_ctcss
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_emphasis
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_subaudio
+	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_station
 
-# test_gate, test_radio, test_cal, test_norm, test_smeter, test_meter, test_tap, test_over, test_rssi, test_monitors, test_linger, test_band, test_select, test_codes, test_tone, test_together, test_loud, test_parrot, test_live, test_onset, test_squelch, test_reply, test_defaults, test_ctcss, test_emphasis, test_subaudio, and standin: the same parts running in real time, for the pages
+# test_gate, test_radio, test_cal, test_norm, test_smeter, test_meter, test_tap, test_over, test_rssi, test_monitors, test_linger, test_band, test_select, test_codes, test_tone, test_together, test_loud, test_parrot, test_live, test_onset, test_squelch, test_reply, test_defaults, test_ctcss, test_emphasis, test_subaudio, test_station, and standin: the same parts running in real time, for the pages
 $(BUILD)/%: %.c rig.c ../vocoder/t_log.c $(SRC)/audio.c $(addprefix $(SRC)/,$(addsuffix .c,$(PARTS) $(NEW) $(SOFT))) $(HDRS)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -I$(SRC) -o $@ $< rig.c ../vocoder/t_log.c $(addprefix $(SRC)/,$(addsuffix .c,$(PARTS) $(NEW) $(SOFT))) $(LIBS)

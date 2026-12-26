@@ -87,6 +87,12 @@ sends `0000`** there. The signal report is the S-meter reading of the last
 over the hotspot heard on its own radio; once there has been one, it is in
 every frame.
 
+The source also has the other direction, which is not in the 1.1.0 images: a
+station's radio can send a frame about itself while it talks to the hotspot. Set
+`input = true` in `[subaudio]` to show who is talking on the dashboard. It is
+off by default and was tested in software only
+([SUBAUDIO.md](SUBAUDIO.md#a-stations-own-frame)).
+
 ## For maintainers: publishing a release
 
 Nothing is published while a gate is open. Once every gate of

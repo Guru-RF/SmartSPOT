@@ -244,10 +244,15 @@ announce_tone  = radio                    # fixed choice when announce_follow is
 # in docs/SUBAUDIO.md. PortaRF decoded a frame sent on the air on 2026-12-25.
 # On by default. To turn it off, uncomment [subaudio] and enable = false below.
 # While it is on the voice loses what it has below 340 Hz.
+# The other way, input: a station's radio can send such a frame about itself while it talks to the hotspot.
+# With input = true the hotspot reads it, shows it on the dashboard (callsign, radio, power, and a position
+# when the station sends one) and takes it off what it passes on to the links. Off by default. The two do not
+# depend on each other.
 # ----------------------------------------------------------------------------
 #[subaudio]
 #enable        = false
 #level_db      = -30                      # how loud the data is made, RMS, dB under full scale (-45 .. -20)
+#input         = true
 
 [dtmf]
 enabled        = true

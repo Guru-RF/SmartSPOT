@@ -466,6 +466,7 @@ int main(int argc, char **argv)
     layout.ctcss_level_db = cfg.ctcss.level_db;
     layout.subaudio = cfg.subaudio.enable;
     layout.subaudio_level_db = cfg.subaudio.level_db;
+    layout.subaudio_input = cfg.subaudio.input;
     audio = audio_new(&cfg.audio, &layout);
     if (!audio || audio_start(audio) != 0) {
         log_error("audio engine failed to start");

@@ -17,6 +17,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/eventfd.h>
 
@@ -45,6 +46,13 @@ typedef struct {
  * transmitter" below). */
 #define TX_RING   16            /* the frames the TX ring holds ...                          */
 #define LEV_MARKS (2 * TX_RING) /* ... and where a stream begins is kept for twice as many   */
+
+/* What is known of the station that talks, and in which opening of the squelch it said so (cos_opens). */
+typedef struct {
+    audio_station_t is;
+    unsigned        opens;
+} station_t;
+#define STATION_WORDS ((sizeof(station_t) + 7) / 8)
 
 struct audio {
     audio_config_t  cfg;
@@ -233,6 +241,16 @@ struct audio {
     _Atomic unsigned sa_seq[CFG_MAX_RADIOS];
     _Atomic uint64_t sa_word[CFG_MAX_RADIOS][3];
     _Atomic bool    sa_have[CFG_MAX_RADIOS];
+
+    /* A station's own data frame, on what is received ([subaudio] input). NULL: it is not looked for, and nothing below
+     * is used. What is known goes to the main thread as words, with a count that is odd while they are written; the
+     * rest is the audio thread's. */
+    subaudio_dec_t *st_dec[CFG_MAX_RADIOS];
+    station_t       st[CFG_MAX_RADIOS];
+    subaudio_clear_t st_clear[CFG_MAX_RADIOS];  /* what takes the frame off the sound that goes on, */
+    uint8_t         st_gen[CFG_MAX_RADIOS];     /* and the over it ran on last */
+    _Atomic unsigned st_seq[CFG_MAX_RADIOS];
+    _Atomic uint64_t st_word[CFG_MAX_RADIOS][STATION_WORDS];
     _Atomic uint64_t ct_heard[CFG_MAX_RADIOS]; /* COS opening in the high word, confirmed tone in the low */
     _Atomic int     ct_tone[CFG_MAX_RADIOS];
     _Atomic bool    ct_flat[CFG_MAX_RADIOS];   /* the module passes the audio flat */
@@ -333,6 +351,17 @@ audio_t *audio_new(const audio_config_t *acfg, const audio_layout_t *layout)
                 subaudio_enc_peak(&a->sa_enc[r], both < alone ? both : alone);
                 subaudio_clear_init(&a->sa_clear[r], acfg->sample_rate);
             }
+        }
+        atomic_init(&a->st_seq[r], 0);
+        for (size_t w = 0; w < STATION_WORDS; w++)
+            atomic_init(&a->st_word[r][w], 0);
+        if (r == 0 && layout->subaudio_input) {
+            a->st_dec[r] = subaudio_dec_new(acfg->sample_rate);
+            subaudio_clear_init(&a->st_clear[r], acfg->sample_rate);
+            if (a->st_dec[r])
+                log_info("audio: listening for a station's own data frame under its voice; it is not sent on (docs/SUBAUDIO.md)");
+            else
+                log_warn("audio: no station's data frame can be read at %d Hz: [subaudio] input does nothing", acfg->sample_rate);
         }
         a->ct_det[r] = ctcss_det_new(acfg->sample_rate, a->period);    /* NULL: no tone is ever heard */
         if (!a->ct_det[r])
@@ -482,6 +511,16 @@ static int xrun_recover(snd_pcm_t *pcm, int err)
 /* Code one block and hand it to the main thread. */
 static void send_block(audio_t *a, int r, int16_t *pcm, int frames, uint8_t gen)
 {
+    /* SUBAUDIO-INPUT */
+    if (a->st_dec[r]) {                     /* a station's own frame stops here: nobody this goes to gets it */
+        if (gen != a->st_gen[r]) {          /* another over */
+            a->st_gen[r] = gen;
+            subaudio_clear_init(&a->st_clear[r], a->cfg.sample_rate);
+        }
+        subaudio_clear_run(&a->st_clear[r], pcm, frames, 1);
+    }
+    /* SUBAUDIO-INPUT */
+
     if (a->filter_on && a->cap_filter[r])   /* svxlink TX chain (RF -> network) */
         txfilter_process_s16(a->cap_filter[r], pcm, frames);
 
@@ -673,6 +712,74 @@ static void voice_block(audio_t *a, int r, int frames)
     a->voice_rx_is[r] = flat;
 }
 
+/* ---- a station's own data frame ([subaudio] input, docs/SUBAUDIO.md) ---- */
+
+/* What is known now, for the main thread (audio_station()). */
+static void station_tell(audio_t *a, int r)
+{
+    uint64_t w[STATION_WORDS] = { 0 }, one = 1;
+    memcpy(w, &a->st[r], sizeof a->st[r]);
+    atomic_fetch_add(&a->st_seq[r], 1);
+    for (size_t i = 0; i < STATION_WORDS; i++)
+        atomic_store(&a->st_word[r][i], w[i]);
+    atomic_fetch_add(&a->st_seq[r], 1);
+    if (write(a->rx_eventfd, &one, sizeof one) < 0) { /* non-fatal */ }
+}
+
+/* That opening of the squelch is over: who talks in the next one is somebody else until it says who it is. */
+static void station_forget(audio_t *a, int r)
+{
+    if (!a->st[r].is.frames)
+        return;
+    a->st[r].is = (audio_station_t){ .total = a->st[r].is.total };
+    station_tell(a, r);
+}
+
+/* The radio transmits: it hears nobody, and what it hears after that does not follow on from what it heard before. */
+static void station_off(audio_t *a, int r)
+{
+    if (!a->st_dec[r])
+        return;
+    subaudio_dec_reset(a->st_dec[r]);
+    station_forget(a, r);
+}
+
+/* A block of channel `ch` as the sound card gave it, also while the squelch is closed, so that a frame is whole when the
+ * squelch opened late. After process_capture() has looked at the squelch, and before it takes one block off the tail. */
+static void station_listen(audio_t *a, int r, int ch, int frames)
+{
+    subaudio_heard_t h;
+    station_t       *st = &a->st[r];
+    if (!a->st_dec[r])
+        return;
+    bool got  = subaudio_dec_run(a->st_dec[r], a->capbuf + ch, frames, 2, &h);
+    bool over = a->cap_prev_cos[r] || a->cap_rx_tail[r] > 0;
+    if (!over || st->opens != a->cap_opens[r])
+        station_forget(a, r);
+    st->opens = a->cap_opens[r];
+    if (!got || !over || a->cap_head[r] > 0)    /* noise, or whom the squelch keeps out; or the end of the over before */
+        return;
+    if (strcmp(st->is.call, h.call)) {          /* the first one, or another station: what the one before said is not of it */
+        st->is = (audio_station_t){ .frames = st->is.frames, .total = st->is.total };
+        memcpy(st->is.call, h.call, sizeof st->is.call);
+    }
+    if (h.kind == SUBAUDIO_WHERE) {
+        st->is.placed    = true;
+        st->is.lat       = h.lat;
+        st->is.lon       = h.lon;
+        st->is.ambiguity = h.ambiguity;
+        st->is.heard     = (int64_t)time(NULL);
+    } else {
+        st->is.power    = h.power;
+        st->is.type     = h.type;
+        st->is.firmware = h.firmware;
+    }
+    st->is.level_db = h.level_db;
+    st->is.frames++;
+    st->is.total++;
+    station_tell(a, r);
+}
+
 static void process_capture(audio_t *a, int frames)
 {
     atomic_fetch_add(&a->cal_beats, 1);
@@ -683,6 +790,9 @@ static void process_capture(audio_t *a, int frames)
         if (atomic_load(&a->ptt[r])) {  /* transmitting: receiver muted, nothing to send */
             ct_none(a, r);
             a->voice_rx_is[r] = false;
+            /* SUBAUDIO-INPUT */
+            station_off(a, r);
+            /* SUBAUDIO-INPUT */
             if (a->vgate[r]) {          /* and the over before it is done: what opens the
                                          * squelch from here on has to bring its own voice */
                 a->cap_prev_cos[r] = false;
@@ -737,6 +847,9 @@ static void process_capture(audio_t *a, int frames)
             }
         }
         a->cap_prev_cos[r] = cos;
+        /* SUBAUDIO-INPUT */
+        station_listen(a, r, ch, frames);
+        /* SUBAUDIO-INPUT */
         /* with the gate the carrier comes first, also for a continuous stream */
         bool send = (cont && !a->vgate[r]) || cos || a->cap_rx_tail[r] > 0;
         if (!send) {
@@ -1537,6 +1650,26 @@ void audio_subaudio(audio_t *a, int radio_idx, const subaudio_info_t *info)
     atomic_store(&a->sa_have[radio_idx], true);
 }
 
+bool audio_station(audio_t *a, int radio_idx, audio_station_t *out)
+{
+    station_t st;
+    uint64_t  w[STATION_WORDS];
+    if (radio_idx < 0 || radio_idx >= a->n_radios)
+        return false;
+    unsigned seq = atomic_load(&a->st_seq[radio_idx]);
+    for (size_t i = 0; i < STATION_WORDS; i++)
+        w[i] = atomic_load(&a->st_word[radio_idx][i]);
+    if ((seq & 1) || seq != atomic_load(&a->st_seq[radio_idx]))
+        return false;
+    memcpy(&st, w, sizeof st);
+    /* the squelch has closed and opened again, and the audio thread has not seen it yet: as audio_ctcss_heard() */
+    if (st.opens != atomic_load(&a->cos_opens[radio_idx]))
+        st.is = (audio_station_t){ .total = st.is.total };
+    st.is.decode = a->st_dec[radio_idx] != NULL;
+    *out = st.is;
+    return true;
+}
+
 void audio_request_tx_trim(audio_t *a, int radio_idx, int samples)
 {
     if (radio_idx >= 0 && radio_idx < a->n_radios && a->delay_n > 0)
@@ -1725,6 +1858,7 @@ void audio_free(audio_t *a)
         txfilter_free(a->cap_filter[r]);
         ctcss_det_free(a->ct_det[r]);
         subaudio_enc_free(&a->sa_enc[r]);
+        subaudio_dec_free(a->st_dec[r]);
         voicegate_free(a->vgate[r]);
         free(a->pre[r]);
         calmeter_free(a->cal[r]);

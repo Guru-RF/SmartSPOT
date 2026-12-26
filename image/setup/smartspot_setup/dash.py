@@ -252,6 +252,10 @@ def _num(v, lo=0, hi=1 << 32, default=0):
     return v if isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi else default
 
 
+def _real(v, lo, hi, default=0):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi else default
+
+
 def _dict(v):
     return v if isinstance(v, dict) else {}
 
@@ -289,6 +293,18 @@ def _link(x):
     return out
 
 
+def _station(s):
+    """What a station that is heard here says of itself under its voice ([subaudio] input): with a place only when it is one."""
+    out = {"decode": s.get("decode") is True, "call": _text(s.get("call"), 9), "radio": _text(s.get("radio"), 32),
+           "type": _num(s.get("type"), 0, 255), "firmware": _text(s.get("firmware"), 8), "power_w": _real(s.get("power_w"), 0, 630),
+           "frames": _num(s.get("frames")), "level_db": _real(s.get("level_db"), -120, 0), "total_frames": _num(s.get("total_frames"))}
+    at = _dict(s.get("position"))
+    lat, lon = _real(at.get("lat"), -90, 90, None), _real(at.get("lon"), -180, 180, None)
+    if lat is not None and lon is not None:
+        out["position"] = {"lat": lat, "lon": lon, "ambiguity": _num(at.get("ambiguity"), 0, 4), "heard": _num(at.get("heard"), 0, 1 << 53)}
+    return out
+
+
 def project_state(m):
     """The hotspot program's state as a guest gets it: these fields, of these kinds, and no other.
     None when it is no state. (Not in it: the audio and DTMF settings, the RX tone, a link's host name and
@@ -297,7 +313,7 @@ def project_state(m):
         return None
     node, radio, eng = _dict(m.get("node")), _dict(m.get("radio")), _dict(m.get("engine"))
     sel, follow, call = _dict(eng.get("selected")), _dict(eng.get("follow")), _dict(eng.get("call"))
-    return {
+    out = {
         "ts": _num(m.get("ts"), 0, 1 << 53),
         "node": {"callsign": _text(node.get("callsign"), 32), "operator": _text(node.get("operator"), 32)},
         "radio": {"freq_hz": _num(radio.get("freq_hz")), "freq_tx_hz": _num(radio.get("freq_tx_hz")),
@@ -316,6 +332,9 @@ def project_state(m):
         "muted": [{"slot": _num(x.get("slot"), -1, 9, -1), "target": _num(x.get("target"))} for x in _list(m.get("muted"), 64)],
         "talker": _talker(m.get("talker")),
     }
+    if isinstance(m.get("station"), dict):      # an older hotspot program has none
+        out["station"] = _station(m["station"])
+    return out
 
 
 def project_hello(m):

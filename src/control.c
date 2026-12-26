@@ -117,6 +117,8 @@ struct control {
     uint32_t  shown[7];      /* the radio's channel and the S-meter's reading in the last snapshot everybody got */
     uint64_t        level_at;       /* when it was told last                                  */
     int             last_rssi;   /* latest RX S-meter reading (raw SA818 0..255; -1 = unknown/squelch closed) */
+    audio_station_t station, station_told;  /* what a station says of itself: as read last, and in the last snapshot
+                                             * that everybody got because of it */
 
     /* the two taps of the audio thread, while somebody looks at the meter or listens */
     bool            tapped, looked;
@@ -1415,6 +1417,24 @@ static int refl_index_for_slot(const config_t *cfg, int slot)
     }
 }
 
+/* What the station that is heard says of itself under its voice ([subaudio] input, docs/API.md). Nothing in it needs an
+ * escape: the callsign is of the frame's own alphabet, the names are ours. */
+static void station_json(control_t *c, char *out, size_t cap)
+{
+    audio_station_t *s = &c->station;
+    char firmware[SUBAUDIO_FIRMWARE], position[128] = "";
+    if (c->audio) audio_station(c->audio, 0, s);        /* false: it is being written just now, and this is what was read last */
+    subaudio_firmware(s->firmware, firmware);
+    if (s->placed)
+        snprintf(position, sizeof position, ",\"position\":{\"lat\":%.5f,\"lon\":%.5f,\"ambiguity\":%d,\"heard\":%lld}",
+                 subaudio_degrees(s->lat, 90), subaudio_degrees(s->lon, 180), s->ambiguity, (long long)s->heard);
+    snprintf(out, cap,
+        "{\"decode\":%s,\"call\":\"%s\",\"radio\":\"%s\",\"type\":%d,\"firmware\":\"%s\",\"power_w\":%g,"
+        "\"frames\":%u,\"level_db\":%.1f,\"total_frames\":%u%s}",
+        s->decode ? "true" : "false", s->call, subaudio_type_name(s->type), s->type, firmware, subaudio_power_w(s->power),
+        s->frames, (double)s->level_db, s->total, position);
+}
+
 /* Build the full state snapshot. When id != NULL it is a get_state reply body
  * (the result object); when id == NULL the SAME object doubles as the result
  * for get_state and the body of the "state" event (the caller wraps it). */
@@ -1562,6 +1582,11 @@ static void build_snapshot(control_t *c, const char *id, char *out, size_t cap)
     } else {
         o += (size_t)snprintf(out + o, cap - o, "\"talker\":null,");
     }
+
+    /* station: who is heard on the radio here, when its own frame says so */
+    char station[384];
+    station_json(c, station, sizeof station);
+    o += (size_t)snprintf(out + o, cap - o, "\"station\":%s,", station);
 
     /* dtmf feature codes (#<code>#) for the DTMF reference tab */
     o += (size_t)snprintf(out + o, cap - o, "\"dtmf\":[");
@@ -2343,11 +2368,21 @@ static void channel_tick(control_t *c)
     broadcast_json(c, snap);
 }
 
+/* A station said who it is, or more of it, or its opening of the squelch is over: everybody gets a new snapshot. */
+static void station_tick(control_t *c)
+{
+    if (!c->audio || !audio_station(c->audio, 0, &c->station)) return;      /* (it is being written: that wakes this loop again) */
+    bool same = c->station.total == c->station_told.total && c->station.frames == c->station_told.frames;
+    c->station_told = c->station;
+    if (!same && c->n > 0) control_push_state(c);
+}
+
 void control_tick(control_t *c, uint64_t now_ms)
 {
     if (!c) return;
     level_tick(c, now_ms);
     channel_tick(c);
+    station_tick(c);
     if (c->audio) tap_tick(c, now_ms);
     for (int i = 0; i < c->n; i++) {
         cclient *cl = &c->cl[i];

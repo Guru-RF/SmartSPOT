@@ -265,6 +265,9 @@ void rig_start(rig_t *r, serial_worker_t *sw, sa818_t *dev)
 	l.subaudio = r->cfg.subaudio.enable;
 	l.subaudio_level_db = r->cfg.subaudio.level_db;
 #endif
+#ifdef CFG_SUBAUDIO_INPUT
+	l.subaudio_input = r->cfg.subaudio.input;
+#endif
 #ifndef T_BASELINE
 	l.voice_gate = r->gate;
 #endif

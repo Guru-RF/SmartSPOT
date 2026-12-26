@@ -3,6 +3,7 @@
 #include "subaudio.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -298,4 +299,305 @@ void subaudio_clear_run(subaudio_clear_t *c, int16_t *pcm, int n, int stride)
         }
         *pcm = (int16_t)(x > 32767.0 ? 32767 : x < -32768.0 ? -32768 : lrint(x));
     }
+}
+
+/* ---- a station's own frame ---- */
+
+double subaudio_power_w(uint8_t power)
+{
+    static const double STEP[4] = { 0.01, 0.1, 1.0, 10.0 };
+    return (power & 0x3F) * STEP[power >> 6];
+}
+
+const char *subaudio_type_name(uint8_t type)
+{
+    switch (type) {
+    case 1:  return "PortaRF";
+    case 2:  return "SmartSPOT";
+    case 3:  return "RT-950 Pro (Ferrite)";
+    default: return "";
+    }
+}
+
+void subaudio_firmware(uint16_t firmware, char out[SUBAUDIO_FIRMWARE])
+{
+    out[0] = '\0';
+    if (firmware)
+        snprintf(out, SUBAUDIO_FIRMWARE, "%u.%u.%u", firmware >> 11 & 31u, firmware >> 6 & 31u, firmware & 63u);
+}
+
+double subaudio_degrees(int32_t v, int of)
+{
+    return (double)v * of / 8388608.0;          /* 2^23 */
+}
+
+/* The receiver of docs/SUBAUDIO.md, "Receiving it", for audio as it comes. 280 Hz goes down to 0, three running sums
+ * keep 500 values a second of it, the transmitter's pulse goes over those, and each value is held against the one of
+ * a symbol before. Where the last 16 of these turns are the sync word a frame may begin, and is read from there. A
+ * voice looks like a sync word now and then, so several such places are followed at once. */
+#define DEC_VALUES 500                                  /* a second */
+#define DEC_SYM    16                                   /* of them in a symbol */
+#define DEC_TAPS   (SUBAUDIO_SPAN * DEC_SYM + 1)
+#define DEC_SYNC   (SUBAUDIO_SYNC_SYMS * DEC_SYM)
+#define DEC_PLACES 8
+#define DEC_FIT    0.70f                                /* how well the sync word has to fit: 1 is all of it, noise is near 0.25 */
+#define DEC_MIX    1200                                 /* samples in seven turns of the carrier, at 48 kHz */
+
+typedef struct { float re, im; } dec_iq_t;
+
+typedef struct {                        /* a place where a frame may have begun */
+    bool     on;
+    unsigned at;                        /* the value that the sync word ends with */
+    float    fit;
+    dec_iq_t off;                       /* what every turn is off by */
+    int      syms, words;               /* read since then; in the body */
+    unsigned reg, head;                 /* the fixed sequence; the header's twelve bits */
+    uint32_t code[1 + SUBAUDIO_WORDS_MAX];  /* the header and the body, 24 bits each */
+    float    along;                     /* how far the turns went the way they were taken for, all together */
+    int      mended;
+} dec_place_t;
+
+struct subaudio_dec {
+    int      hop, mix_n;                /* samples to a value, and in the table of the carrier */
+    int16_t  mix[DEC_MIX][2];
+    float    scale, pulse[SUBAUDIO_SPAN * DEC_SYM / 2 + 1];     /* half of it, it is the same both ways */
+    uint16_t mend[2048];                /* what is wrong with a word, by what is wrong with its check bits */
+    bool     fed;
+    struct {                            /* what came in: subaudio_dec_reset() */
+        int         mix_at, wait, z_at;
+        uint64_t    sum[2][3], was[2][3];
+        dec_iq_t    z[2 * DEC_TAPS];    /* each value twice, so that the last DEC_TAPS of them always lie in a row */
+        dec_iq_t    y[DEC_SYM], turn[DEC_SYNC];
+        float       size[DEC_SYNC];     /* of the turns */
+        unsigned    now;                /* values so far */
+        dec_place_t next, place[DEC_PLACES];
+    } in;
+};
+
+subaudio_dec_t *subaudio_dec_new(int rate)
+{
+    if (rate != 8000 && rate != 16000 && rate != 32000 && rate != 48000)
+        return NULL;
+    subaudio_dec_t *d = calloc(1, sizeof *d);
+    if (!d)
+        return NULL;
+    d->hop = rate / DEC_VALUES;
+    d->mix_n = rate / 40;
+    for (int i = 0; i < d->mix_n; i++) {
+        double turn = TWO_PI * SUBAUDIO_CARRIER_HZ * i / rate;
+        d->mix[i][0] = (int16_t)lrint(16384.0 * cos(turn));
+        d->mix[i][1] = (int16_t)lrint(-16384.0 * sin(turn));
+    }
+    d->scale = (float)(1.0 / (16384.0 * d->hop * d->hop * d->hop * DEC_SYM));
+    for (int i = 0; i <= SUBAUDIO_SPAN * DEC_SYM / 2; i++)
+        d->pulse[i] = (float)rrc((double)i / DEC_SYM - SUBAUDIO_SPAN / 2.0);
+    /* Up to three wrong bits of the first 23 leave check bits that no other three or fewer do, and there are no more
+     * than these 2048 (it is a perfect code). one[]: what one wrong bit leaves, and what it changes in the word. */
+    uint16_t one[23][2];
+    for (int b = 0; b < 23; b++) {
+        one[b][0] = (uint16_t)(b < 11 ? 1u << b : subaudio_golay(1u << (b - 11)) >> 1 & 0x7FF);
+        one[b][1] = (uint16_t)(b < 11 ? 0 : 1u << (b - 11));
+    }
+    for (int i = 0; i < 23; i++) {
+        d->mend[one[i][0]] = one[i][1];
+        for (int j = 0; j < i; j++) {
+            d->mend[one[i][0] ^ one[j][0]] = one[i][1] ^ one[j][1];
+            for (int k = 0; k < j; k++)
+                d->mend[one[i][0] ^ one[j][0] ^ one[k][0]] = one[i][1] ^ one[j][1] ^ one[k][1];
+        }
+    }
+    d->fed = true;
+    subaudio_dec_reset(d);
+    return d;
+}
+
+void subaudio_dec_free(subaudio_dec_t *d)
+{
+    free(d);
+}
+
+void subaudio_dec_reset(subaudio_dec_t *d)
+{
+    if (!d->fed)
+        return;
+    memset(&d->in, 0, sizeof d->in);
+    d->in.wait = d->hop;
+    d->fed = false;
+}
+
+/* The word whose 24 bits are nearest to these; -1: more than three of them are wrong. */
+static int dec_word(const subaudio_dec_t *d, uint32_t got, int *mended)
+{
+    unsigned w = got >> 12 & 0xFFF;
+    w ^= d->mend[(subaudio_golay(w) ^ got) >> 1 & 0x7FF];
+    int wrong = 0;
+    for (uint32_t x = subaudio_golay(w) ^ got; x; x &= x - 1) wrong++;
+    if (wrong > 3)
+        return -1;
+    *mended += wrong;
+    return (int)w;
+}
+
+/* All of a frame is there. */
+static bool dec_frame(const subaudio_dec_t *d, dec_place_t *p, subaudio_heard_t *out)
+{
+    /* the header as two bytes, as the CRC has it; then the body, whose last two are the CRC */
+    uint8_t body[2 + SUBAUDIO_WORDS_MAX * 3 / 2] = { (uint8_t)(p->head >> 8), (uint8_t)p->head };
+    int     len = p->words * 3 / 2;
+    for (int k = 0; k < p->words; k++) {
+        int      w = dec_word(d, p->code[1 + k], &p->mended);
+        uint8_t *to = body + 2 + k * 3 / 2;
+        if (w < 0)
+            return false;
+        if (k & 1) { to[0] |= (uint8_t)(w >> 8); to[1] = (uint8_t)w; }
+        else       { to[0] = (uint8_t)(w >> 4); to[1] = (uint8_t)(w << 4); }
+    }
+    if (crc16(body, len) != (body[len] << 8 | body[len + 1]))
+        return false;
+
+    const uint8_t   *b = body + 2;
+    subaudio_heard_t h = { .kind = (uint8_t)(p->head >> 7 & 7), .mended = p->mended };
+    uint64_t         call = 0;
+    for (int i = 0; i < 6; i++) call = call << 8 | b[i];
+    subaudio_call_unpack(call, h.call);
+    if (!h.call[0])
+        return false;                           /* it names nobody */
+    if (h.kind == SUBAUDIO_ABOUT) {             /* a longer one than eight words has more: nobody has said yet what */
+        h.power = b[6] & 0x3F ? b[6] : 0;
+        if (p->words >= 8) {
+            h.type = b[7];
+            h.firmware = (uint16_t)(b[8] << 8 | b[9]);
+        }
+    } else if (h.kind == SUBAUDIO_WHERE && p->words == 10) {
+        h.lat = (int32_t)(b[6] << 16 | b[7] << 8 | b[8]);
+        h.lon = (int32_t)(b[9] << 16 | b[10] << 8 | b[11]);
+        if (h.lat & 0x800000) h.lat -= 0x1000000;
+        if (h.lon & 0x800000) h.lon -= 0x1000000;
+        if (!h.lat && !h.lon)
+            return false;                       /* what a GPS receiver says that does not know */
+        h.ambiguity = (uint8_t)((b[12] & 7) > 4 ? 4 : b[12] & 7);
+    } else {
+        return false;                           /* a good frame of a format to come */
+    }
+    /* a turn is as long as the square of the signal's RMS, by two */
+    h.level_db = (float)(10.0 * log10(sqrt(2.0) * p->along / p->syms / (32768.0 * 32768.0) + 1e-12));
+    *out = h;
+    return true;
+}
+
+/* The next symbol of the frame at p. True when it was the last one, and the frame is good. */
+static bool dec_symbol(const subaudio_dec_t *d, dec_place_t *p, dec_iq_t t, subaudio_heard_t *out)
+{
+    float re = t.re * p->off.re + t.im * p->off.im, im = t.im * p->off.re - t.re * p->off.im;
+    /* 00 is a turn by +45 degrees, 01 +135, 11 -135, 10 -45: the first bit is above or below, the second right or left */
+    for (int b = 0; b < 2; b++) {
+        int bit = 2 * p->syms + b, w = bit < 24 ? 0 : 1 + (bit - 24) % p->words;
+        p->code[w] = p->code[w] << 1 | ((b ? re < 0.0f : im < 0.0f) ^ (p->reg & 1));
+        p->reg = p->reg >> 1 | ((p->reg ^ p->reg >> 5) & 1) << 8;
+    }
+    p->along += fabsf(re) + fabsf(im);
+    p->syms++;
+    if (p->syms == 12) {
+        int head = dec_word(d, p->code[0], &p->mended);
+        if (head < 0 || head >> 10 != SUBAUDIO_V_STATION) {
+            p->on = false;                      /* no frame at all, or that of a node: it names the node, and no station */
+            return false;
+        }
+        p->head = (unsigned)head;
+        p->words = 6 + 2 * (head >> 5 & 3);
+    }
+    if (p->syms < 12 * (1 + p->words))
+        return false;
+    p->on = false;
+    return dec_frame(d, p, out);
+}
+
+/* The next of the 500 values a second. */
+static bool dec_value(subaudio_dec_t *d, dec_iq_t v, subaudio_heard_t *out)
+{
+    enum { HALF = DEC_TAPS / 2 };
+    unsigned now = d->in.now++;
+
+    /* the pulse, over the last twelve symbols */
+    d->in.z[d->in.z_at] = d->in.z[d->in.z_at + DEC_TAPS] = v;
+    d->in.z_at = (d->in.z_at + 1) % DEC_TAPS;
+    const dec_iq_t *z = d->in.z + d->in.z_at;
+    dec_iq_t        y = { z[HALF].re * d->pulse[HALF], z[HALF].im * d->pulse[HALF] };
+    for (int i = 0; i < HALF; i++) {
+        y.re += (z[i].re + z[DEC_TAPS - 1 - i].re) * d->pulse[i];
+        y.im += (z[i].im + z[DEC_TAPS - 1 - i].im) * d->pulse[i];
+    }
+
+    /* what a symbol has turned the carrier by */
+    dec_iq_t was = d->in.y[now % DEC_SYM], t = { y.re * was.re + y.im * was.im, y.im * was.re - y.re * was.im };
+    d->in.y[now % DEC_SYM] = y;
+    d->in.turn[now % DEC_SYNC] = t;
+    d->in.size[now % DEC_SYNC] = hypotf(t.re, t.im);
+
+    for (int i = 0; i < DEC_PLACES; i++) {
+        dec_place_t *p = &d->in.place[i];
+        if (p->on && now != p->at && (now - p->at) % DEC_SYM == 0 && dec_symbol(d, p, t, out)) {
+            for (int k = 0; k < DEC_PLACES; k++) d->in.place[k].on = false;     /* nothing else began under it */
+            d->in.next.on = false;
+            return true;
+        }
+    }
+
+    /* the sync word, if this is the end of it */
+    dec_iq_t s = { 0.0f, 0.0f };
+    float    all = 0.0f;
+    for (int i = 0; i < SUBAUDIO_SYNC_SYMS; i++) {
+        unsigned at = (now - (unsigned)(DEC_SYM * (SUBAUDIO_SYNC_SYMS - 1 - i))) % DEC_SYNC;
+        unsigned dibit = SUBAUDIO_SYNC >> (2 * (SUBAUDIO_SYNC_SYMS - 1 - i)) & 3;
+        float    re = dibit & 1 ? -1.0f : 1.0f, im = dibit & 2 ? -1.0f : 1.0f;
+        s.re += d->in.turn[at].re * re + d->in.turn[at].im * im;
+        s.im += d->in.turn[at].im * re - d->in.turn[at].re * im;
+        all  += d->in.size[at];
+    }
+    float len = hypotf(s.re, s.im), fit = all > 0.0f ? len / (all * 1.41421356f) : 0.0f;
+    if (fit > DEC_FIT && (!d->in.next.on || fit > d->in.next.fit)) {
+        d->in.next = (dec_place_t){ .on = true, .at = now, .fit = fit, .off = { s.re / len, s.im / len }, .reg = 0x1FF };
+    } else if (d->in.next.on && now - d->in.next.at >= DEC_SYM / 2) {
+        /* it fits nowhere better near there: followed from now on, before the first symbol after it is due */
+        dec_place_t *to = &d->in.place[0];
+        for (int i = 1; i < DEC_PLACES && to->on; i++)
+            if (!d->in.place[i].on || d->in.place[i].fit < to->fit) to = &d->in.place[i];
+        if (!to->on || to->fit < d->in.next.fit)
+            *to = d->in.next;
+        d->in.next.on = false;
+    }
+    return false;
+}
+
+bool subaudio_dec_run(subaudio_dec_t *d, const int16_t *pcm, int n, int stride, subaudio_heard_t *out)
+{
+    bool got = false;
+    if (n > 0)
+        d->fed = true;
+    for (int i = 0; i < n; i++, pcm += stride) {
+        /* whole numbers that may go round: what is taken off below comes out exact, however long this has run */
+        for (int k = 0; k < 2; k++) {
+            uint64_t *sum = d->in.sum[k];
+            sum[0] += (uint64_t)((int64_t)*pcm * d->mix[d->in.mix_at][k]);
+            sum[1] += sum[0];
+            sum[2] += sum[1];
+        }
+        if (++d->in.mix_at == d->mix_n) d->in.mix_at = 0;
+        if (--d->in.wait)
+            continue;
+        d->in.wait = d->hop;
+        float v[2];
+        for (int k = 0; k < 2; k++) {
+            uint64_t x = d->in.sum[k][2];
+            for (int j = 0; j < 3; j++) {
+                uint64_t was = d->in.was[k][j];
+                d->in.was[k][j] = x;
+                x -= was;
+            }
+            v[k] = (float)(int64_t)x * d->scale;
+        }
+        if (dec_value(d, (dec_iq_t){ v[0], v[1] }, out))
+            got = true;
+    }
+    return got;
 }

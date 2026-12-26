@@ -111,5 +111,10 @@ None of these was run for this note.
       deviation. Decode a frame from a discriminator and from a speaker
       output. Check that handhelds with tone squelch on 250.3 Hz and on other tones
       open on their tone and on nothing else. Listen for it on a radio with no decoder.
+- [ ] **A station's own frame on the receiver.** With `[subaudio] input = true` a unit
+      reads [the frame a station sends about itself](SUBAUDIO.md#a-stations-own-frame).
+      That was tested in software only. Send one from a radio, with software CTCSS in use
+      and without; see it on the dashboard; check that it is not in what a link gets; and
+      measure what the receiver takes of the processor.
 - [ ] **Tailscale on a real tailnet.** The join and the private HTTPS route were
       tested against a stand-in control server only.
