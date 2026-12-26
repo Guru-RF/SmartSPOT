@@ -31,6 +31,11 @@ TX_AUDIO, RX_AUDIO, ALIVE = 0x04, 0x84, 0x06
 setUpModule = base.setUpModule
 
 
+def channels(since):
+    """What the radio was told of a channel (frequencies, width and tones) since then."""
+    return [w for _, w in board(since) if w.startswith("sa818 AT+DMOSETGROUP")]
+
+
 class App(unit.Page):
     """Somebody with the page /app/, or with another program: its own way in."""
 
@@ -203,6 +208,7 @@ class Talks(Remote):
         keyed_after = self.ptt(t)[0][0] - t
         print("      keyed after %d ms, off %d ms after the key-up; %d packets to the link, %d to who listens" % (keyed_after, late, len(words), len(got)), flush=True)
         self.assertLess(keyed_after, 200)
+        self.assertEqual(channels(t), [], "an over from here is on the channel that the radio has")
 
 
 class Once(Talks):
@@ -242,12 +248,12 @@ class Away(Talks):
         a, b = self.operator(far), self.operator(here)
         words = self.words(a, b)
         self.over(a, b, words)
-        t = now_ms()                                # the channel, as the dial sets it, from there too
+        t = now_ms()                                # the channel, as the Radio tab sets it (the page never does), from there too
         status, ans = far.set_radio("channel", {"rx": "433.4500", "tx": "433.4500", "wide": False, "tone": far.radio()["radio"]["tx_tone"]})
         self.assertEqual((status, ans["ok"], ans["changed"]), (200, True, True), ans)
-        told = [w for _, w in board(t) if w.startswith("sa818 AT+DMOSETGROUP")]
+        told = channels(t)
         self.assertTrue(told and "433.4500,433.4500" in told[-1], told)
-        self.assertEqual(pid(), self.pid, "a new start for a turn of the dial")
+        self.assertEqual(pid(), self.pid, "a new start for another channel")
 
 
 class First(Remote):

@@ -1,4 +1,4 @@
-/* app_rig.js — what the tests of /app/ share (dial_test.js, ptt_test.js, sound_test.js, app_test.js): how something is checked,
+/* app_rig.js — what the tests of /app/ share (ptt_test.js, sound_test.js, app_test.js): how something is checked,
    a clock that only moves when the test says so, and the scripts of web/app/ run as they are. No test by itself. */
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');

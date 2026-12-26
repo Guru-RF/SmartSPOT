@@ -35,9 +35,7 @@ header { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; }
 .card.quiet { background: none; border-color: transparent; padding: 2px 12px; }
 .note { font-size: .85rem; color: var(--muted); }
 .said { min-height: 1.45em; font-size: .9rem; color: var(--text); overflow-wrap: anywhere; }
-.said.quiet { color: var(--muted); }
 .said.bad { color: var(--red); }
-#chanSaid { min-height: 2.9em; }
 .row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin: 8px 0; }
 .wide { flex: 1; min-width: 0; }
 label { display: block; font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
@@ -52,32 +50,6 @@ button, .btn {
 }
 button.go { background: var(--amber); border-color: var(--amber); color: #14171c; }
 button:disabled, select:disabled, input:disabled { opacity: .5; cursor: default; }
-
-/* the frequency, and what is turned */
-.reads { display: flex; gap: 8px; }
-.read { flex: 1; min-width: 0; padding: 6px 4px; background: none; border-color: transparent; text-align: center; }
-.read:not(.on) { color: var(--muted); }
-.cap { display: block; font: .7rem var(--mono); letter-spacing: .12em; color: var(--muted); }
-.mhz { display: block; font: 700 2.1rem/1.15 var(--mono); letter-spacing: -.02em; }
-.split .mhz { font-size: 1.45rem; }
-.split .read.on { border-color: var(--amber); }
-.unsent .mhz { color: var(--amber); }
-.turn { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 8px 0; }
-.dial { flex: 0 1 216px; border-radius: 50%; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
-.dial[data-held] { cursor: grabbing; }
-.dial svg { display: block; width: 100%; height: auto; }
-.dial[aria-disabled=true] { opacity: .45; cursor: default; }
-.rim { fill: var(--bg); stroke: var(--line); stroke-width: 2; }
-.face { fill: var(--panel2); stroke: var(--line); stroke-width: 2; }
-.dent { fill: var(--bg); stroke: var(--amber); stroke-width: 2; }
-#notches line { stroke: var(--muted); stroke-width: 2; }
-.steps { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
-.steps legend { padding: 0 0 4px; font-size: .75rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.steps label { position: relative; text-transform: none; letter-spacing: 0; }
-.steps input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
-.steps span { display: block; padding: 7px 10px; font-size: .85rem; line-height: 1.3; text-align: center; white-space: nowrap; border: 1px solid var(--line); border-radius: 8px; }
-.steps input:checked + span { color: #14171c; background: var(--amber); border-color: var(--amber); font-weight: 600; }
-.steps input:focus-visible + span { outline: 2px solid var(--amber); outline-offset: 2px; }
 
 /* the link */
 .now { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: baseline; }
@@ -104,5 +76,4 @@ footer { position: sticky; bottom: 0; margin: 0 -12px; padding: 8px 12px max(8px
 .level span { display: block; width: 100%; height: 100%; background: var(--green); transform: scaleX(0); transform-origin: left; }
 #pttNote { min-height: 1.45em; margin-top: 4px; text-align: center; }
 
-@media (max-width: 340px) { .turn { gap: 8px; } .mhz { font-size: 1.7rem; } .steps span { padding: 6px; } }
 @media (min-width: 700px) { body { font-size: 15px; } .ptt { min-height: 84px; } }

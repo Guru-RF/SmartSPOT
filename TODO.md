@@ -62,8 +62,8 @@ Each entry has a kind:
 - [ ] **Remote operator on the air** · Bench-only. On a unit with private HTTPS, talk
       from a phone and from a computer. Listen on a second receiver and on the link
       for the beginning and the end of each over, its level and its delay. Key up on a
-      radio while the phone talks, take the phone off its network while it talks, and
-      set the channel with the dial. Write down the browsers.
+      radio while the phone talks, and take the phone off its network while it talks.
+      Write down the browsers.
       *Why:* the page and its socket ([`docs/API.md`](docs/API.md) §7.2) were tested
       offline only, with a pretended radio and a tone for a microphone.
 - [ ] **Policy of a remote key** · Open; for the owner to confirm or change. As built

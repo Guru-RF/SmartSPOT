@@ -2,7 +2,7 @@
   "id": "/app/",
   "name": "SmartSPOT remote",
   "short_name": "SmartSPOT",
-  "description": "This hotspot from a phone or a computer: its channel, its links, and your own voice in the place of a radio.",
+  "description": "A phone or a computer as a handheld for this hotspot: hear the radio and the network, and talk to both.",
   "lang": "en",
   "start_url": "/app/",
   "scope": "/app/",

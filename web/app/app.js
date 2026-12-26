@@ -1,7 +1,8 @@
 'use strict';
-/* /app/: the hotspot from a phone or a computer. Here is the page: who is signed in, the connection, and what is shown and
-   pressed. The dial is dial.js, the key ptt.js, the sound sound.js. It works the hotspot as any other program can
-   (docs/API.md, sections 7.2 and 11), and has no settings of its own: the channel is the one of the Radio tab.
+/* /app/: a phone or a computer in the place of a handheld. Its operator hears the radio and the network, and while the key is
+   down the microphone goes to both. Here is the page: who is signed in, the connection, and what is shown and pressed. The key
+   is ptt.js, the sound sound.js. It works the hotspot as any other program can (docs/API.md, section 7.2), and it is no way to
+   tune it: no channel, frequency or bandwidth is sent from here, and the hotspot stays on the channel of the Radio tab.
 
    It is given out by one of two, and signs in as the dashboard there does: the setup pages of the card image (`card`), with
    the unit's setup code; or the hotspot program itself (`daemon`), with the login of its configuration. */
@@ -44,43 +45,31 @@ function lost() {
 /* ---- where this page is from ---- */
 const own = { cache: 'no-store', credentials: 'same-origin' };
 const post = (path, fields) => fetch(path, { ...own, method: 'POST', redirect: 'manual', body: new URLSearchParams(fields) });
-const channelOf = (r) => ({ rx: r.rx_hz, tx: r.tx_hz, wide: r.wide });
-const limitsOf = (r) => r.min_hz <= r.max_hz ? [r.min_hz, r.max_hz] : null;
 
 const card = {
-  dash: '/dashboard/', token: '', tone: 'off',
+  dash: '/dashboard/', token: '',
   url: () => location.origin.replace(/^http/, 'ws') + '/dashboard/ws',
   passName: 'Setup code',
   why: 'The setup code of this unit is asked for here, as on the dashboard. It is in SMARTSPOT-ACCESS.txt on the SD card.',
   signedIn: () => fetch('/dashboard/session', own).then((r) => r.status === 204),
-  enter: () => Promise.resolve(true),
+  enter() { this.renew(); return Promise.resolve(true); },
   signIn(_user, code) {
     return post('/app/signin', { code }).then((r) => r.json()).then((m) => { this.token = m.token || ''; return m.ok ? '' : m.error; }, () => AWAY);
   },
-  async signOut() { if (!this.token) await this.radio(); await post('/logout', { token: this.token }).catch(() => {}); this.token = ''; },
-  radio() {                                        /* the channel, and what it may be set to */
+  async signOut() { if (!this.token) await this.renew(); await post('/logout', { token: this.token }).catch(() => {}); this.token = ''; },
+  renew() {                                        /* the token that a form of this session is sent with. The radio's settings come with it: they are nothing to this page */
     return fetch('/dashboard/radio', own).then((r) => { if (r.status === 401) { signedOut(); return { ok: false }; } return r.json(); }).then((m) => {
-      if (!m.ok || !m.radio) return { ok: false, error: m.error || 'try again in a moment' };
-      this.token = m.token; this.tone = m.radio.tx_tone;
-      return { ok: true, on: channelOf(m.radio), lim: limitsOf(m.radio), band: m.radio.band, own: m.radio.own_limits };
+      if (!m.ok) return { ok: false, error: m.error || 'try again in a moment' };
+      this.token = m.token;
+      return { ok: true };
     }).catch(() => ({ ok: false, error: AWAY }));
   },
-  send(op, data, last) {
-    return post('/dashboard/radio', { token: this.token, op, data: JSON.stringify(data) }).then((r) => {
-      if (r.status !== 401 && r.status !== 403) return r.json();
+  ticket(op, last) {                               /* leave for one session, `remote` or `listen`: a number that is good once */
+    return post('/dashboard/radio', { token: this.token, op, data: '{}' }).then((r) => {
+      if (r.status !== 401 && r.status !== 403) return r.json().then((m) => m.ok ? { ok: true, args: { ticket: m.id } } : m);
       if (last) { signedOut(); return { ok: false, error: 'you are signed out' }; }
-      return this.radio().then((got) => got.ok ? this.send(op, data, true) : got);      /* signed in anew elsewhere in this browser: another token */
+      return this.renew().then((got) => got.ok ? this.ticket(op, true) : got);      /* signed in anew elsewhere in this browser: another token */
     }).catch(() => ({ ok: false, error: AWAY }));
-  },
-  ticket(op) { return this.send(op, {}).then((m) => m.ok ? { ok: true, args: { ticket: m.id } } : m); },
-  async set(c) {
-    const now = await this.radio();                /* the tone goes with a channel, and can be another one meanwhile */
-    if (!now.ok) return now;
-    const m = await this.send('channel', { rx: DIAL.mhz(c.rx), tx: DIAL.mhz(c.tx), wide: c.wide, tone: this.tone });
-    if (!m.ok) return m;
-    return { ok: true, said: m.changed === false ? 'No changes: the radio has it so already.' : 'The radio is on the new channel, and keeps it.' +
-      (m.read_back === false ? ' This module took it, but cannot be read back to make sure.' : '') +
-      (m.output_followed === false ? ' The output level for this bandwidth could not be set.' : '') };
   },
 };
 
@@ -102,22 +91,7 @@ const daemon = {
     });
   },
   signOut() { sessionStorage.removeItem('ah_auth'); return Promise.resolve(); },
-  radio() {
-    return cmd('get_config', { section: 'radio' }).then((r) => {
-      const c = r.ok && r.result.radio, s = S && S.radio;
-      if (!c || !s) return { ok: false, error: r.error || 'it has no radio' };
-      return { ok: true, on: { rx: s.freq_hz, tx: s.freq_tx_hz, wide: s.bandwidth === 'wide' }, lim: limitsOf(c), band: s.freq_hz < 3e8 ? 'vhf' : 'uhf', own: c.own_limits };
-    });
-  },
   ticket: () => Promise.resolve({ ok: true, args: {} }),
-  async set(c, was) {
-    const sets = [['freq_rx', DIAL.mhz(c.rx), c.rx !== was.rx], ['freq_tx', DIAL.mhz(c.tx), c.tx !== was.tx], ['bandwidth', c.wide ? 'wide' : 'narrow', c.wide !== was.wide]];
-    for (const [key, value, other] of sets) {
-      const r = other ? await cmd('set_config', { section: 'radio', key, value }) : { ok: true };
-      if (!r.ok) { sendRaw({ id: 'look', cmd: 'get_state' }); return r; }      /* (one of them can be changed already) */
-    }
-    return { ok: true, said: 'Saved. It needs a Restart (System panel) to take effect.' };
-  },
 };
 
 /* ---- signing in, and the connection ---- */
@@ -180,7 +154,7 @@ function open() {
     if (typeof e.data !== 'string') { heard(e.data); return; }
     let m = null;
     try { m = JSON.parse(e.data); } catch (_) { return; }
-    if (m.id && asked.has(m.id)) asked.get(m.id)(m); else event(m.result && m.id === 'look' ? { ...m.result, type: 'state' } : m);
+    if (m.id && asked.has(m.id)) asked.get(m.id)(m); else event(m);
   };
   s.onclose = () => { if (s !== ws) return; ws = null; down(); later(); };
 }
@@ -191,13 +165,13 @@ function enter() {
     if (!ok) { signIn(); return; }
     up = true; wait = 1000;
     show('work'); conn('connected', 'ok');
-    channel(); session();
+    session();
   });
 }
 function down() {                                  /* nothing stays here as if it were so now */
-  up = false; talkIn = 0; stream = -1; S = talker = facts = null; picked = -1;
+  up = false; talkIn = 0; stream = -1; S = talker = null; picked = -1;
   asked.forEach((done) => done({ ok: false, error: 'the connection was lost' }));
-  clearTimeout(channelAgain); clearTimeout(soundAgain); tuner.has(null, null); said('chanSaid', '');
+  clearTimeout(soundAgain);
   if (ears) ears.hush();
   key.ready(false, 'No connection'); links();
 }
@@ -208,12 +182,7 @@ function event(m) {
   switch (m.type) {
     case 'ping': sendRaw({ type: 'pong' }); break;
     case 'hello': text('callsign', (m.node && m.node.callsign) || ''); break;
-    case 'state': {
-      S = m; talker = m.talker || null;
-      const r = m.radio, on = tuner.on;
-      if (up && r && on && (r.freq_hz !== on.rx || r.freq_tx_hz !== on.tx || (r.bandwidth === 'wide') !== on.wide)) channel();      /* another hand set it */
-      links(); break;
-    }
+    case 'state': S = m; talker = m.talker || null; links(); break;
     case 'select': case 'follow': case 'revert':
       if (S) { Object.assign(S.engine.selected, { slot: m.slot, network: m.network, target: m.target }); links(); }
       break;
@@ -224,101 +193,6 @@ function event(m) {
     case 'ptt': if (m.session === talkIn) key.event(m); break;
     case 'listen': if (m.on === false && m.stream === stream) { stream = -1; silent(m.why); } break;
   }
-}
-
-/* ---- the channel ---- */
-let which = 'rx', facts = null, channelAgain = null;
-const knob = new DIAL.Knob();
-const tuner = new DIAL.Tuner({ send: (c) => host.set(c, tuner.on), show: dialShow });
-
-function channel() {
-  clearTimeout(channelAgain); channelAgain = null;
-  const s = ws;
-  host.radio().then((r) => {
-    if (s !== ws || !up) return;
-    facts = r.ok ? r : null;
-    tuner.has(r.ok ? r.on : null, r.ok ? r.lim : null);
-    if (!r.ok) { said('chanSaid', 'The radio could not be read: ' + (r.error || AWAY) + '.', true); channelAgain = setTimeout(channel, 3000); }
-  });
-}
-function dialShow() {
-  const c = tuner.at, split = tuner.split, lim = c && DIAL.bounds(tuner.lim), d = $('dial');
-  if (c && !split) which = 'rx';                   /* (while nothing is known of it, what was chosen stays chosen) */
-  if (!tuner.held) delete d.dataset.held;
-  $('channel').classList.toggle('split', split); $('channel').classList.toggle('unsent', !!tuner.to);
-  $('readTx').hidden = !split;
-  text('capRx', split ? 'RX' : 'RX / TX');
-  text('mhzRx', c ? DIAL.mhz(c.rx) : '\u2014'); text('mhzTx', c ? DIAL.mhz(c.tx) : '\u2014');
-  [['readRx', 'rx'], ['readTx', 'tx']].forEach(([id, k]) => { $(id).classList.toggle('on', which === k); $(id).setAttribute('aria-pressed', String(which === k)); });
-  d.setAttribute('aria-disabled', String(tuner.fixed));
-  d.setAttribute('aria-label', split ? (which === 'rx' ? 'Receive frequency' : 'Transmit frequency') : 'Frequency');
-  if (c) {
-    d.setAttribute('aria-valuemin', String((lim ? lim[0] : c[which]) / 1e6)); d.setAttribute('aria-valuemax', String((lim ? lim[1] : c[which]) / 1e6));
-    d.setAttribute('aria-valuenow', String(c[which] / 1e6)); d.setAttribute('aria-valuetext', DIAL.mhz(c[which]) + ' MHz');
-    $('width').value = c.wide ? 'wide' : 'narrow';
-  }
-  $('knob').setAttribute('transform', `rotate(${knob.angle.toFixed(1)})`);
-  $('width').disabled = tuner.fixed;
-  const B = facts && facts.band.toUpperCase();
-  if (facts) {
-    const now = tuner.busy ? 'Setting the radio\u2026' : tuner.said || (tuner.to ? 'It is set when the dial rests.' : tuner.lock);
-    said('chanSaid', now || (!lim ? `The limits in this unit\u2019s configuration leave no frequency to set in ${B}.` :
-      `${B} may be set from ${DIAL.mhz(facts.lim[0])} to ${DIAL.mhz(facts.lim[1])} MHz, ${facts.own ? 'the limits in this unit\u2019s configuration' : 'the amateur band'}.`), tuner.failed);
-    $('chanSaid').classList.toggle('quiet', !now);
-  }
-  $('chanAsk').hidden = !tuner.failed;
-}
-function clicks(n) { if (tuner.turn(which, n)) { knob.click(n); dialShow(); } }
-$('readRx').onclick = () => { which = 'rx'; dialShow(); };
-$('readTx').onclick = () => { which = 'tx'; dialShow(); };
-$('width').onchange = () => tuner.width($('width').value === 'wide');
-$('chanAgain').onclick = () => tuner.go();
-$('chanBack').onclick = () => tuner.back();
-{
-  const d = $('dial'), svg = 'http://www.w3.org/2000/svg';
-  let finger = null, rolled = 0;
-  for (let a = 0; a < 360; a += DIAL.NOTCH) {
-    const l = document.createElementNS(svg, 'line');
-    l.setAttribute('y1', '-93'); l.setAttribute('y2', a % 90 ? '-86' : '-82'); l.setAttribute('transform', `rotate(${a})`);
-    $('notches').appendChild(l);
-  }
-  const at = (e) => { const b = d.getBoundingClientRect(); return [e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2, b.width / 2]; };
-  d.onpointerdown = (e) => {
-    if (finger !== null || e.button || tuner.fixed) return;
-    finger = e.pointerId; d.setPointerCapture(finger); d.dataset.held = '1';
-    knob.put(...at(e)); tuner.hold();
-  };
-  d.onpointermove = (e) => {
-    if (e.pointerId !== finger || !tuner.held) return;
-    const n = knob.move(...at(e));
-    if (n) tuner.turn(which, n);
-    dialShow();
-  };
-  d.onpointerup = d.onpointercancel = d.onlostpointercapture = (e) => {
-    if (e.pointerId !== finger) return;
-    finger = null; delete d.dataset.held;
-    knob.lift(); tuner.release();
-  };
-  d.addEventListener('wheel', (e) => {
-    if (tuner.fixed) return;
-    e.preventDefault();
-    rolled += e.deltaMode ? Math.sign(e.deltaY) * 60 : e.deltaY;      /* a notch of a wheel, or so much of a touchpad */
-    const n = Math.trunc(rolled / 60);
-    rolled -= n * 60;
-    if (n) clicks(-n);
-  }, { passive: false });
-  d.onkeydown = (e) => {
-    const n = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key];
-    if (!n || tuner.fixed) return;
-    e.preventDefault(); clicks(n);
-  };
-  DIAL.STEPS.forEach((hz) => {
-    const l = document.createElement('label'), i = document.createElement('input'), s = document.createElement('span');
-    i.type = 'radio'; i.name = 'step'; i.value = String(hz); i.checked = hz === tuner.step;
-    i.onchange = () => { tuner.step = hz; };
-    s.textContent = DIAL.step(hz);
-    l.append(i, s); $('steps').appendChild(l);
-  });
 }
 
 /* ---- the link and the talkgroup ---- */
@@ -426,7 +300,6 @@ function keyShow() {
   b.disabled = started === 'asking';
   const mine = s === 'asking' || s === 'talking' || s === 'ending';
   if (ears) ears.mute(muted || mine);              /* what was on its way when the button went down is not heard into the microphone */
-  tuner.locked(mine ? 'Not while you talk.' : '');
   if (key.note && s !== 'refused' && key.note !== $('pttNote').textContent) note(key.note);
   else if (!key.note && mine) note('');
   if (navigator.vibrate && s !== was && (s === 'talking' || s === 'refused')) navigator.vibrate(s === 'talking' ? 40 : [60, 60, 60]);
