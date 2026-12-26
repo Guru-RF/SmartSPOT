@@ -763,7 +763,7 @@ alike. No SSH and no tunnel is needed for everyday use.
   sent to the hotspot program. Signing out or a session that has run out
   leaves the page to look at only; its controls are gone and the
   unit has closed their connection.
-- **How the controls are passed on.** The dashboard's three files are given out by the
+- **How the controls are passed on.** The dashboard's files are given out by the
   setup pages themselves. Its WebSocket (`/dashboard/ws`) is accepted only
   from a signed-in browser, for this unit's own name, from the dashboard's own
   page (`Origin`), and then connected to the control port on `127.0.0.1` with
@@ -777,7 +777,7 @@ alike. No SSH and no tunnel is needed for everyday use.
   eight dashboards at a time, four for one sign-in.
 - **What a signed-in browser can do** is what the control port gives without
   its own login (docs/API.md): see the state, select and park talkgroups and
-  links, lock, mute, modules and features; and the **Links**, **Buttons** and **Radio** tabs (next
+  links, lock, mute, modules and features; and the **Links**, **Buttons**, **Radio** and **Update** tabs (next
   points). What restarts or reconnects the hotspot program at a press, or changes
   its other settings, needs smartspotd's own login, which these pages neither ask
   for nor send: the dashboard's System tab, its "Log in" and "Re-enroll
@@ -1058,6 +1058,15 @@ alike. No SSH and no tunnel is needed for everyday use.
   not measured by anything here.
 - **What a guest sees of the radio** is the frequency, Narrow or Wide and the
   TX tone, as before in the line on top.
+- **The Update tab** is there for everybody. Who has not signed in reads on it
+  which version of the hotspot program runs, and gets nothing else: no button, and
+  no answer to a request that would begin something. For who is signed in it has
+  the software update (this program, its web files and its unit file, from a
+  release of the project) and the system update (the packages of the system). Each
+  goes in steps that somebody presses, never by itself, and one at a time: while
+  one goes on the other is refused. The unit has to be restarted for either; the
+  tab says so, and does not do it. What a unit takes for an update, what an
+  interruption leaves behind and the way back: [docs/UPDATE.md](../docs/UPDATE.md).
 - **Plain HTTP, your own local network only**, as the setup pages: no
   encryption, so the setup code, the session and what the dashboard shows can
   be read and changed by who controls that network. Not for a network you
@@ -1283,7 +1292,15 @@ an auth key) is read from standard input, never taken as an argument.
   whose card has no Tailscale is not given one from the pages: that comes with
   a new card image (or the update that brings it), not with a command typed in
   a browser.
-- **Packages, and their updates.** Tailscale is installed without its
+- **A newer version of SmartSPOT** goes onto the unit from the Update tab of the
+  dashboard, or in a shell with `update-check`, `update-fetch`, `update-apply` and
+  `update-back` of `smartspot-helper` ([docs/UPDATE.md](../docs/UPDATE.md)). It
+  replaces `smartspotd`, its vocoder plugin, its web files and its unit file. The
+  setup service with the setup pages and the updater, the HDMI console and the sound
+  card's driver come with the card image only.
+- **Packages, and their updates.** The Update tab (System update), `system-check` and
+  `system-apply` do what `apt update` and `apt upgrade` do, and show the list
+  first. Tailscale is installed without its
   Recommends: the key `apt` checks Tailscale's repository with is the file
   pinned in `pins.conf`, not the package `tailscale-archive-keyring` (whose
   source Tailscale does not publish); `iptables` and `iproute2`, which it
@@ -1401,6 +1418,7 @@ it.
 | `smartspot-setup-lan.service` | started by the controller, for as long as it runs: the setup pages on port 80 of the normal network, behind the setup code |
 | `smartspot-provision.service` | on; does nothing without `smartspot-setup.txt` |
 | `/etc/smartspot-setup/factory-new` | root's, 0644: nobody has set this unit up yet, and Shut down… before signing in needs no setup code. Taken away for good once it is set up (*Shut down… before signing in*) |
+| `smartspot-update-recover.service` | on; does nothing unless a software update was cut off while its files were moved into place: then it puts the previous files back, before each start of `smartspotd` ([docs/UPDATE.md](../docs/UPDATE.md)) |
 | `smartspotd.service` | on, held back until there is a callsign; takes over saved links by itself; in an image of the table above also until `smartspot-audio-gate` finds the board and the sound card it was made for (`/etc/smartspot-image/hardware`) |
 | `wm8960-soundcard.service` | WM8960 images: on (the driver's own) |
 | `smartspot-ti-audio.service` | TI images: on; once per boot, before the hotspot program, it sets the codec's route, reads it back and checks one second of capture (`/run/smartspot-audio/status`) |
@@ -1461,6 +1479,7 @@ loopback (`tests/test_harness.py` holds that; it is there for a reason).
 | `test_power.py` | Reboot, Halt and Shut down. The controller on the simulated unit: which command, once, when not and why not, and what is there afterwards. Its socket: the word without which nothing is done. The pages over HTTP: the question, Yes, No, too fast, too late, twice, two at once, gone, signed out, another site, the setup network; and all of it once more through an HTTPS frontend. No such command is ever run: systemctl is a stand-in |
 | `test_apply.py` | a saved change on its way into the running hotspot program, on a simulated one: once, and only for what was really saved; when the channel is free; the last of several saves; the configuration from before when it does not stay up; cut off anywhere; what the pages hear, and who hears it |
 | `test_radio.py` | the Radio tab behind the setup pages: which lines of the configuration a change touches, the controller's requests against a stand-in for the hotspot program's socket (what is passed on, what is refused, giving the old value back when it cannot be written), the calibration (set, written, and taken back when any step fails; only the session that started it), the output test (which of the two tones; somebody has to say so each time; a request that waited too long starts nothing; a stop that overtakes its start; signing out ends it), the internal parrot (on or off and nothing else, nothing written, refused while the output test is on; armed from the local network only: not through an HTTPS frontend, whatever a request says of itself, disarmed from anywhere), and over HTTP who may (signed in; not a guest, another site, an old token, the setup network). What the page does: `tests/web/tone_test.js` and `tests/web/parrot_test.js` (`make test-web`). The hotspot program's side is in `tests/radio` (`make test-radio`) |
+| `test_update.py` | the Update tab behind the setup pages: which version is newer than which; what is taken for an update and what is refused (a flipped byte, a changed file, a name that leads out of the prefix, a link, a file too many or too few, an older version, another machine), on updates made of this tree's files by the program that `make update-blob` runs; putting one in place on a simulated unit, cut off at every step there is and undone, a step that fails, and what has to be on the disk before what; the releases with a stand-in for the connection to GitHub; that a software update and a system update refuse each other, both ways; the packages with a stand-in for `apt-get` (that nothing is installed that was not shown); and over HTTP who may ask: a guest gets the version that runs and can begin nothing, nor can another site, an old token, a session that was ended or the setup network |
 | `test_netinfo.py` | System → This unit: what is made of NetworkManager's words (kinds of addresses, default routes and their metrics), the controller's request on a simulated unit (cable, Wi-Fi, both and which is the way out, a hidden network, an odd name, the setup network, NetworkManager away; that it scans for nothing, changes nothing and logs nothing), and over HTTP who is told it (signed in, through the HTTPS frontend, the setup network; not who is not signed in) |
 | `test_tailscale.py` | Tailscale on the System page: the helper's join on a simulated unit (a unit never on a tailnet, one that was with its own name and Tailscale SSH, one that left while the tailnet could not be told, one with a setting the page does not know, an older Tailscale; approved at once or later, refused, run out, called off, and Tailscale as it was after each, the link of a join that came to nothing made worthless), on for every start once joined (what systemd says afterwards, not what it was asked; a card that cannot be written to: said, never taken for a success), the helper as a program stopped by SIGTERM while it waits, the controller's requests (every state in its words, no contact now and a login that ran out among them, the link only when it is `login.tailscale.com`'s, what is refused, exactly what is run, the log), and over HTTP who may (signed in; not a guest, another site, an old token, a session that ended, the setup network), forms that are not exactly those, Cancel, the question before Disconnect (once, not too fast, not too late, only its own session), Disconnect and leaving (with and without contact). Private HTTPS from the button to the page and back, through the real pages, controller and helper: what Serve has before and after (somebody else's route, plain TCP on 443, a `tailscale serve` in a shell, Funnel, another name, a rename, a change at the same moment), the pages answering for that name and no other before Serve is told, the certificate (a real TLS server with a certificate made for the test: trusted and for that name, or not), what comes through a Funnel refused, switching off through itself (asked first), leaving forgets it, no contact, and that to look changes nothing |
 | `test_firstoff.py` | Shut down… before signing in: the controller's grant (only for the right setup code, rate-limited, once, for Shut down only and never Reboot or Halt, the last few only), and over HTTP on the unit's own network and the setup network (the link before the callsign, the code asked, the question, Yes once, too fast, too late, No, busy, the hotspot program never started, forms that are not exactly those, another site, another name, a frontend that has none of it, no secret in the log). On a card that nobody has set up: the grant without a code (for that Shut down only, never for one with the code, nor the other way round; once; worth nothing after any change, or once the unit is set up between the yes and the command; the lock of a setup from the boot partition), what closes it for good and that nothing opens it again (restarts, the note put back, the callsign taken away), cards that are not as the image made them, and over HTTP on both networks: no code asked, nothing done by looking, No, Yes once, a request passed on, set up while the question is open, signed in once. No command is ever run: systemctl is a stand-in |
@@ -1468,6 +1487,15 @@ loopback (`tests/test_harness.py` holds that; it is there for a reason).
 | `test_system.py` | the real NetworkManager, nftables and dnsmasq on interfaces made for the test: Ethernet with and without an address, the packet filter, DHCP and DNS of the setup network, the pages tied to their interface; the service on the normal network as a user without rights: who reaches it and who does not |
 | `test_payload.py` | the checks of `verify`, on directory trees made to pass and to fail |
 | `test_harness.py` | that none of this can reach the machine |
+
+The software update from one end to the other is `make test-update`
+(`tests/update`): made of this tree by the make target, then refused or put on a
+unit that is a directory, with a real `kill -9` in between. The Update tab's script
+is in `make test-web`. `tests/update/run` is all of it together on the unit of
+`tests/apply` (next paragraph): steps pressed on the page, a download over HTTPS from
+releases that are made up and lie in the container, apply, restart and the way back; the
+helper killed in the middle, and a cut-off update that is undone before the hotspot
+program starts again; and a system update with the real `apt-get` and `dpkg`.
 
 The hotspot program's side of a saved change (`src/apply.c`) has its own tests in
 `tests/apply`: `make test` for the part by itself, and `tests/apply/run` for all of
@@ -1496,6 +1524,12 @@ machine down and does nothing with it, and the targets it would start are masked
   on a unit. That the image has the note, root's and 0644, is checked by
   `verify` on the files of an image (`checks/payload.py`); no image was built
   for it.
+- **No Raspberry Pi was ever updated for these tests.** The software update and the
+  system update were tried on simulated units and on units in containers: with a
+  program that was really built, a real systemd, `apt-get` and `dpkg`, and with
+  releases and packages that were made up. Not from a real release, and with no real
+  power cut: what a card has written by then is not tested. How long a system update
+  takes on a Pi Zero 2 W is not known.
 - **The unit's name on a real network.** Made at the first start and changed on
   the System page in the tests and in a container with systemd; what a real
   router, phone or laptop makes of a new `.local` name (how long they keep the

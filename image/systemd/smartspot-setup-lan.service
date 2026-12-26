@@ -4,7 +4,7 @@
 # enabled by itself. The setup pages on the normal network (a cable, a Wi-Fi network the unit has
 # joined), behind the setup code of this unit: a user that owns nothing, in a sandbox, listening on
 # the private addresses named in /run/smartspot-setup/lan.conf and nowhere else. Plain HTTP.
-# It also is the one way to the dashboard: its three files (read from /usr/local/share), and its
+# It also is the one way to the dashboard: its files (read from /usr/local/share), and its
 # WebSocket, passed on to the hotspot program's control port on 127.0.0.1 for who is signed in.
 [Unit]
 Description=SmartSPOT setup pages and dashboard on the normal network (port 80, behind the setup code)

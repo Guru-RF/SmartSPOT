@@ -164,7 +164,7 @@ const T = (name, f) => tests.push([name, f]);
 
 T('the tab is there, between Links and DTMF, with every element the script looks for', async () => {
   const B = await open([BUTTON()]);
-  eq(B.tabs(), ['control', 'links', 'buttons', 'dtmf', 'ctcss', 'radio'], 'the tabs of who is signed in');
+  eq(B.tabs(), ['control', 'links', 'buttons', 'dtmf', 'ctcss', 'radio', 'update'], 'the tabs of who is signed in');
   await B.tab('buttons');
   eq([B.el('page-buttons').hidden, B.el('page-control').hidden, B.el('page-links').hidden], [false, true, true], 'which page is shown');
   await B.tab('dtmf'); ok(B.el('page-buttons').hidden, 'the page stays when another tab is opened');

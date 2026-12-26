@@ -8,7 +8,9 @@
 #          make test-radio (offline tests of the radio side: voice gate, levels, meters, output test)
 #          make test-web   (offline tests of the dashboard's script; needs node)
 #          make test-dstar (offline regression of the D-STAR framing; also run by make test)
+#          make test-update (makes a software update of this tree and puts it on a unit in a directory; needs python3)
 #          sudo make install
+#          make update-blob VERSION=1.2.0   (the software update for a unit that is running: docs/UPDATE.md)
 #
 # Software vocoder (docs/VOCODER.md) — the default, no DV stick needed. `make`
 # builds the daemon AND the mbelib-neo vocoder plugin, from pinned source trees
@@ -89,7 +91,7 @@ BIN     := smartspotd
 TEST_BIN := ah-test
 TEST_SRC := tools/ah-test.c src/sa818.c src/gpio.c src/mixer.c src/log.c
 
-.PHONY: all debug clean install uninstall pkgcheck test-app test test-clean vocoder-plugin vocoder-check test-ysf test-dstar test-radio test-web
+.PHONY: all debug clean install uninstall pkgcheck test-app test test-clean vocoder-plugin vocoder-check test-ysf test-dstar test-radio test-web update-blob test-update
 
 all: pkgcheck vocoder-check $(BIN) $(if $(VOCODER_SO),vocoder-plugin)
 
@@ -199,6 +201,12 @@ test-web:
 	node tests/web/defaults_test.js
 	node tests/web/hdmi_test.js
 	node tests/web/wsurl_test.js
+	node tests/web/update_test.js
+
+# The software update from one end to the other: made by the target below out of this tree, with a stand-in for the program, then looked through,
+# refused when anything is wrong with it, and put on a unit that is a directory (tests/update). Nothing of this machine is changed.
+test-update:
+	python3 -I -B tests/update/update_test.py
 
 test-clean:
 	$(MAKE) -C tests/apply clean
@@ -225,6 +233,14 @@ endif
 	@echo "  sudo usermod -aG audio,gpio,dialout smartspot"
 	@echo "  sudo cp /etc/smartspotd/smartspotd.conf.example /etc/smartspotd/smartspotd.conf"
 	@echo "  sudo systemctl daemon-reload && sudo systemctl enable --now smartspotd"
+
+# The software update for a unit that is running (docs/UPDATE.md): what `make install` puts on a unit, as one archive, and beside it the list of its
+# sha256 sums with the version. For the machine this build is for, which for the images is arm64 with the libraries of their Debian. Nothing is uploaded.
+UPDATE_OUT ?= build/update
+update-blob: all
+	@set -e; root=$$(mktemp -d); trap 'rm -rf "$$root"' EXIT; \
+	  $(MAKE) --no-print-directory install DESTDIR="$$root" >/dev/null; \
+	  python3 -I -B tools/update_blob.py --version "$(VERSION)" --root "$$root" --out "$(UPDATE_OUT)"
 
 uninstall:
 	$(RM) $(DESTDIR)$(PREFIX)/sbin/smartspotd

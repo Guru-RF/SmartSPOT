@@ -291,6 +291,15 @@ class World:
                           "set_args": None, "set_fails": "",    # the last `tailscale set`; what it fails with instead
                           "missing": False}             # not installed at all
         self.timers = []                # (when, unit, argv) of systemd-run --on-active
+        # What the two updates ask (update.py, packages.py). A program that is asked by its path is the hotspot program (_program).
+        self.reloads = 0                # `systemctl daemon-reload`
+        self.unit_file = "loaded"       # LoadState of the hotspot program's unit
+        self.jobs_of = {}               # unit -> argv, of systemd-run without a time: what runs in it
+        self.packages = {}              # name -> [its version, the newer one there is ("": none), "": by itself, or why not: "kept" | "adds" | "removes"]
+        self.half = []                  # packages that were put in place and not set up: dpkg was cut off
+        self.apt_fails = {}             # "update" | "simulate" | "download" | "upgrade" | "configure" -> (status, what is on standard error)
+        self.apt_did = []               # those that were done, in their order
+        self.apt_then = None            # called with the name of each one before it is done: somebody else at it, the power gone
         # The unit's name (unitname.py): what the kernel has is the file /proc/sys/kernel/hostname under root.
         self.hostnamed = True           # systemd-hostnamed answers (False: hostnamectl cannot reach it)
         self.avahi = True               # Avahi runs and answers on D-Bus
@@ -485,10 +494,106 @@ class World:
         self.calls.append((list(cmd), data is not None))
         if data is not None:
             self.stdin.append(bytes(data))
+        return self._do(cmd, data)
+
+    def _do(self, cmd, data):
+        if "/" in cmd[0]:
+            return self._program(cmd[0], cmd[1:])
         fn = getattr(self, "_cmd_" + cmd[0].replace("-", "_"), None)
         if fn is None:
             return 127, "", cmd[0] + ": not installed"
         return fn(cmd[1:], data)
+
+    # programs that start another one ---------------------------------------------------------------
+
+    def _cmd_env(self, a, data):
+        n = next(i for i, x in enumerate(a) if "=" not in x)
+        return self._do(a[n:], data)
+
+    def _cmd_setpriv(self, a, data):
+        return self._do(a[a.index("--") + 1:], data)
+
+    # the hotspot program, asked what it is ----------------------------------------------------------
+
+    @staticmethod
+    def program(version, starts=True, runs=True):
+        """A file that stands for the hotspot program: the header of a program for this machine, and what _program() goes by."""
+        machine = {"x86_64": 62, "aarch64": 183}.get(os.uname().machine, 0)
+        return (b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x03\x00" + machine.to_bytes(2, "little") + bytes(44) + version.encode("ascii") + b"\0"
+                + (b"starts" if starts else b"does NOT start") + (b"\0runs\0" if runs else b"\0not here\0"))
+
+    def _program(self, path, a):
+        """smartspotd -C -c CONFIG: says its version and whether it starts with that, as src/main.c does, and ends."""
+        try:
+            with open(path, "rb") as f:
+                version, starts, runs = f.read()[64:].split(b"\0")[:3]
+        except (OSError, ValueError):
+            return 127, "", path + ": not installed"
+        if runs != b"runs":
+            return 127, "", path + ": error while loading shared libraries: libopus.so.9: cannot open shared object file: No such file or directory\n"
+        if a[:2] != ["-C", "-c"] or len(a) != 3:
+            raise AssertionError("the hotspot program was started with %r" % (a,))
+        return (0 if starts == b"starts" else 1), "smartspotd %s: this program %s with %s\n" % (version.decode(), starts.decode(), a[2]), ""
+
+    # the package tool, as apt 3.0.4 was seen to speak with a repository made for that ----------------
+
+    def _apt(self, step):
+        if self.apt_then:
+            self.apt_then(step)
+        if step in self.apt_fails:
+            status, text = self.apt_fails[step]
+            return status, "", text
+        self.apt_did.append(step)
+        return None
+
+    def _cmd_apt_get(self, a, _data):
+        words, i = [], 0
+        while i < len(a):
+            if a[i] == "-o":
+                i += 1
+            else:
+                words.append(a[i])
+            i += 1
+        if "update" in words:
+            return self._apt("update") or (0, "Hit:1 http://deb.debian.org/debian trixie InRelease\nReading package lists...\n", "")
+        if "clean" in words:
+            return self._apt("clean") or (0, "", "")
+        if "upgrade" not in words or "--no-remove" not in words:
+            return 100, "", "E: Invalid operation %s\n" % " ".join(words)
+        new = {n: p for n, p in sorted(self.packages.items()) if p[1] and p[2] != "kept"}
+        kept = [n for n, p in sorted(self.packages.items()) if p[2] == "kept"]
+        if "-s" in words:
+            bad = self._apt("simulate")
+            if bad:
+                return bad
+            out = ["Reading package lists...", "Building dependency tree...", "Reading state information...", "Calculating upgrade..."]
+            for title, names in (("The following packages have been kept back:", kept), ("The following packages will be upgraded:", list(new))):
+                out += [title] + ["  " + " ".join(names[i:i + 3]) for i in range(0, len(names), 3)] if names else []
+            out.append("%d upgraded, 0 newly installed, 0 to remove and %d not upgraded." % (len(new), len(kept)))
+            out += ["%d not fully installed or removed." % len(self.half)] if self.half else []
+            for n, p in new.items():
+                out.append("Remv old-%s [1.0]" % n if p[2] == "removes" else "Inst new-%s (1.0 Debian:13.2/stable [arm64])" % n if p[2] == "adds" else "")
+                out.append("Inst %s [%s] (%s Debian:13.2/stable [arm64])" % (n, p[0], p[1]))
+            out += ["Conf %s (%s Debian:13.2/stable [arm64])" % (n, p[1]) for n, p in new.items()] + ["Conf %s (1.0 Debian:13.2/stable [arm64])" % n for n in self.half]
+            return 0, "\n".join(line for line in out if line) + "\n", ""
+        if "--download-only" in words:
+            return self._apt("download") or (0, "", "")
+        if self.half:
+            return 100, "", "E: dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem. \n"
+        bad = self._apt("upgrade")
+        if bad:
+            return bad
+        for p in new.values():
+            p[:2] = [p[1], ""]
+        return 0, "", ""
+
+    def _cmd_dpkg(self, a, _data):
+        if a[-2:] != ["--configure", "-a"]:
+            return 2, "", "dpkg: error: sim\n"
+        bad = self._apt("configure")
+        if not bad:
+            self.half = []
+        return bad or (0, "", "")
 
     # nmcli ---------------------------------------------------------------------------------------
 
@@ -686,6 +791,9 @@ class World:
         now = "--now" in a
         if verb == "show":
             return self._show(a[1:])
+        if verb == "daemon-reload":
+            self.reloads += 1
+            return 0, "", ""
         if self.hotspot and self.hotspot.UNIT in units:
             return self._hotspot(verb, units)
         if verb in ("start", "restart"):
@@ -746,7 +854,8 @@ class World:
         else:
             on = self.units.get(units[0]) == "active"
             have = {"ActiveState": "active" if on else "inactive", "SubState": "running" if on else "dead", "Result": "success",
-                    "NRestarts": "0", "MainPID": "4242" if on else "0", "ActiveEnterTimestampMonotonic": "1000000" if on else "0"}
+                    "NRestarts": "0", "MainPID": "4242" if on else "0", "ActiveEnterTimestampMonotonic": "1000000" if on else "0",
+                    "LoadState": self.unit_file if units == ["smartspotd.service"] else "loaded"}
         return 0, "".join("%s=%s\n" % (k, v) for k, v in have.items() if k in names), ""
 
     def _hotspot(self, verb, units):
@@ -797,6 +906,7 @@ class World:
         if self.units.get(unit) in ("active", "activating", "deactivating"):
             return 1, "", "Failed to start transient service unit: Unit %s was already loaded or has a fragment file.\n" % unit
         self.units[unit] = "active"
+        self.jobs_of[unit] = a[a.index("--") + 1:]
         if "tailscale-join" in a:                   # what the helper does there (tailscale.join), as far as the tests need it
             ts = self.tailscale
             ts["join_args"] = a[a.index("tailscale-join") + 1:]

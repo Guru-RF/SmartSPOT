@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# The software update and the system update on the whole hotspot in a container: test_on_a_unit.py.
+# With a real systemd, a real apt-get and dpkg, and releases that are made up and lie on the
+# container's own loopback, where it takes them for GitHub's. Nothing of this machine is used,
+# and no network.
+#
+#   tests/update/run                 everything, each class in a container of its own at the same time: a minute and a half
+#   tests/update/run Software        only these
+#
+# SMARTSPOT_BUILDER, SMARTSPOT_TESTS and OUT as for tests/apply/run, which does the work.
+set -euo pipefail
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+export OUT=${OUT:-$(dirname "$(dirname "$HERE")")/build/tests-update-rig}
+export RIG_TEST=/src/tests/update/test_on_a_unit.py RIG_CLASSES="Software Interrupted System" RIG_VERSION=7.7.701
+mkdir -p "$OUT"
+exec "$HERE/../apply/run" "$@"

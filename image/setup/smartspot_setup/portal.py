@@ -26,7 +26,7 @@ and may do nothing:
       dashboard, in two ways:
 
         to look (the Monitor), for anybody there, without signing in: the
-        dashboard's three files, and /dashboard/monitor, a GET that answers
+        dashboard's files, and /dashboard/monitor, a GET that answers
         with a small read model the unit keeps itself (dash.Feed: a few
         named fields of what the hotspot program says). Nothing such a
         browser sends goes to the hotspot program, by any path.
@@ -51,6 +51,9 @@ and may do nothing:
         not through an HTTPS frontend, whatever a request says of itself.
         So is the Buttons tab with /dashboard/buttons (buttons.py): the
         owner's shortcuts, which the unit keeps and shows on Control.
+        And the Update tab with /dashboard/update (update.py, packages.py):
+        the software update and the system update, one step at a time. A guest
+        who asks there is told which version runs, and nothing more.
 
         /dashboard/lookup, a POST in the same way: the Links tab's address
         lookup, when the owner has chosen a service for it in setup.conf
@@ -111,7 +114,7 @@ import threading
 import time
 import urllib.parse
 
-from . import dash, lookup, radio
+from . import dash, lookup, radio, update
 from .daemon import ask
 from .env import Env
 from . import powerpage, tailpage
@@ -786,6 +789,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not ans or not ans.get("ok"):
                 return self._json(503, {"ok": False, "error": clean(ans.get("error", ""), 300) if ans else "The unit did not answer. Try again in a moment."})
             return self._json(200, {"ok": True, "token": sess["csrf"], **{k: ans.get(k) for k in ("buttons", "links", "most")}})
+        if rest == "update":            # the Update tab. A guest is told which version runs, as the Monitor says it too
+            if not self._same_origin():
+                return self._send(403, b"")
+            if sess is None:
+                return self._json(200, {"ok": True, "running": sh.feed.version()})
+            ans = ask(srv.env, {"op": "update-get"}, 30)
+            if not ans or not ans.get("ok"):
+                return self._json(503, {"ok": False, "error": clean(ans.get("error", ""), 300) if ans else "The unit did not answer. Try again in a moment."})
+            return self._json(200, {"ok": True, "token": sess["csrf"], **{k: ans.get(k) for k in ("running", "installed", "restart", "busy", "software", "system")}})
         if rest == "signin":            # the way from the Monitor to its controls: the setup code
             if sess is not None:
                 return self._send(303, b"", extra=(("Location", DASH),))
@@ -898,6 +910,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._links(get("op"), get("data"))
         if lan and path == DASH + "buttons":
             return self._buttons(get("op"), get("data"))
+        if lan and path == DASH + "update":
+            return self._update(get("op"), get("of"))
         if lan and path == DASH + "lookup":
             return self._lookup(get("q"), get("to"))
         if lan and path == DASH + "radio":
@@ -1299,6 +1313,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not ans.get("ok"):
             return self._json(400, {"ok": False, "error": clean(ans.get("error", "That did not work."), 400)})
         return self._json(200, {k: ans[k] for k in ("ok", "saved", "id") if k in ans})
+
+    def _update(self, op, of):
+        """The Update tab, as _buttons() for the Buttons tab: one step of the software update or of the system update begins. of: the version, or the
+        list of packages, that the page showed to who pressed the button. How it goes is asked for with a GET."""
+        if op not in update.JOBS or len(of) > 40:
+            return self._json(400, {"ok": False, "error": "Bad request"})
+        ans = ask(self.server.env, {"op": "update-do", "do": op, "of": of}, 40)
+        if ans is None:
+            return self._json(503, {"ok": False, "error": "The unit did not answer. Try again in a moment."})
+        if not ans.get("ok"):
+            return self._json(400, {"ok": False, "error": clean(ans.get("error", "That did not work."), 300)})
+        return self._json(200, {"ok": True})
 
     def _lookup(self, text, to):
         """The places for an address, for the Links tab of somebody who is signed in (do_POST saw to that, and to the

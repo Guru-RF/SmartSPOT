@@ -254,7 +254,8 @@ printf 'SSH_USER=%s\n' "$MAINT_USER" >/etc/smartspot-setup/system.conf
 printf '%s\n' "$PROFILE" >/etc/smartspot-setup/profile
 
 for u in smartspot-setup.service smartspot-setup-dns.service smartspot-setup-portal.service \
-    smartspot-setup-lan.service smartspot-provision.service smartspot-hostkeys.service smartspot-hostname.service; do
+    smartspot-setup-lan.service smartspot-provision.service smartspot-hostkeys.service smartspot-hostname.service \
+    smartspot-update-recover.service; do
     install -m 644 "$SRC/image/systemd/$u" "/etc/systemd/system/$u"
 done
 install -d -m 755 /etc/systemd/system/smartspotd.service.d
@@ -776,8 +777,9 @@ if [ "$T_CODEC" = ti ]; then
     printf 'enable smartspot-ti-audio.service\n' >>/etc/systemd/system-preset/00-smartspot.preset
 fi
 systemctl enable smartspot-setup.service smartspot-provision.service smartspot-hostkeys.service smartspotd.service \
-    smartspot-hostname.service >/dev/null 2>&1
-for u in smartspot-setup.service smartspot-provision.service smartspot-hostkeys.service smartspotd.service smartspot-hostname.service; do
+    smartspot-hostname.service smartspot-update-recover.service >/dev/null 2>&1
+for u in smartspot-setup.service smartspot-provision.service smartspot-hostkeys.service smartspotd.service smartspot-hostname.service \
+    smartspot-update-recover.service; do
     systemctl is-enabled --quiet "$u" || fail "$u is not enabled"
 done
 for u in smartspot-setup-dns.service smartspot-setup-portal.service smartspot-setup-lan.service ssh.service tailscaled.service; do

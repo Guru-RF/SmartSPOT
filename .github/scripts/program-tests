@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# SmartSPOT's own build and tests (make, make test, make test-web), with the vocoder plugin or without, on the
+# SmartSPOT's own build and tests (make, make test, make test-web, make test-update), with the vocoder plugin or without, on the
 # Debian the images are built with (image/pins.conf, PIN_BUILDER_BASE_*: Debian 13, libgpiod 2 as on the images'
 # Raspberry Pi OS; Ubuntu 24.04 has libgpiod 1.6, which smartspotd does not build with), in a rootless container,
 # as an unprivileged user, on a copy of this tree. .github/workflows/ci.yml runs it; it runs the same anywhere
@@ -46,7 +46,7 @@ podman run --rm --security-opt label=disable -v "$src:/src:ro" -v "$work/vocoder
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends build-essential pkg-config libasound2-dev libopus-dev libgpiod-dev \
-    libssl-dev libgsm1-dev nodejs >/dev/null
+    libssl-dev libgsm1-dev nodejs python3 >/dev/null
 echo "program-tests: $(. /etc/os-release && echo "$PRETTY_NAME"), gcc $(gcc -dumpversion), libgpiod $(pkg-config --modversion libgpiod), node $(node --version)"
 useradd -m builder
 mkdir /home/builder/src
@@ -68,5 +68,12 @@ echo "== make test ${trees[*]}"
 as make test "${trees[@]}"
 echo "== make test-web"
 as make test-web
-echo "program-tests: make, make test and make test-web passed (vocoder $VOCODER)"
+echo "== make test-update"
+as make test-update
+# and with the software update of the program itself, as a release would have it (docs/UPDATE.md). The version is compiled in: from the start
+echo "== make update-blob VERSION=99.0.0 ${build[*]}"
+as make clean >/dev/null
+as make -j"$(nproc)" update-blob VERSION=99.0.0 "${build[@]}"
+as python3 -I -B tests/update/update_test.py build/update/smartspot-99.0.0-update-*.tar.xz
+echo "program-tests: make, make test, make test-web and make test-update passed (vocoder $VOCODER)"
 '

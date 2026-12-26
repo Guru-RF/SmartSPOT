@@ -99,8 +99,9 @@ write, and only the release.
   tests (`image/tests/run`, in its container without a network), `shellcheck`,
   `plan-all` (the five names and the settings `build.sh` refuses),
   `actionlint` (fetched by its digest), and the program's own tests with the
-  vocoder plugin and without (`make test`, `make test-web`; the plugin from its
-  two pinned archives, by their digests). Nothing is uploaded.
+  vocoder plugin and without (`make test`, `make test-web`, `make test-update`, and
+  the software update of the program itself, [`docs/UPDATE.md`](../../docs/UPDATE.md);
+  the plugin from its two pinned archives, by their digests). Nothing is uploaded.
 - `.github/workflows/images.yml`, only when started by hand
   (`workflow_dispatch`; `release` on the tag `v1.1.0` for a release build, and
   the runner: arm64 or x86_64 with qemu-user):

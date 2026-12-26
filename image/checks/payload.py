@@ -109,7 +109,7 @@ PRIVATE_OK = (
 )
 
 ENABLED_PUBLIC = ("smartspot-setup.service", "smartspot-provision.service", "smartspot-hostkeys.service",
-                  "smartspotd.service", "wm8960-soundcard.service", "NetworkManager.service", "avahi-daemon.service")
+                  "smartspot-update-recover.service", "smartspotd.service", "wm8960-soundcard.service", "NetworkManager.service", "avahi-daemon.service")
 NEVER_ENABLED = ("smartspot-setup-dns.service", "smartspot-setup-portal.service", "smartspot-setup-lan.service",
                  "tailscaled.service",
                  "smartspot-firstboot.service")
@@ -843,15 +843,18 @@ class Checks:
         preset = lines_of(self.t.read("etc/systemd/system-preset/00-smartspot.preset"))
         want = ["disable ssh.socket", "disable userconfig.service", "disable tailscaled.service",
                 "enable smartspot-setup.service", "enable smartspot-provision.service", "enable smartspotd.service",
+                "enable smartspot-update-recover.service",
                 ("enable" if self.profile == "dev" else "disable") + " ssh.service", "enable " + sound]
         bad += ["the preset lacks '%s'" % w for w in want if w not in preset]
         if self.codec == "ti" and "enable wm8960-soundcard.service" in preset:
             bad.append("the preset enables the WM8960 driver's loader in an image for the TI codec")
         for u in ("smartspot-setup.service", "smartspot-setup-dns.service", "smartspot-setup-portal.service",
                   "smartspot-setup-lan.service", "smartspot-provision.service", "smartspot-hostkeys.service",
-                  "smartspotd.service"):
+                  "smartspot-update-recover.service", "smartspotd.service"):
             if not self.t.isfile("etc/systemd/system/" + u):
                 bad.append("etc/systemd/system/%s is not there" % u)
+        if self.t.link("etc/systemd/system/smartspotd.service.wants/smartspot-update-recover.service") is None:
+            bad.append("an update that was interrupted is not undone at every start of smartspotd (smartspotd.service.wants)")
         portal = self.t.read("etc/systemd/system/smartspot-setup-portal.service")
         if "User=smartspot-setup" not in lines_of(portal) or "NoNewPrivileges=yes" not in lines_of(portal):
             bad.append("the setup pages would not run as their own user")

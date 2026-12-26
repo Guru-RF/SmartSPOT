@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-3.0-or-later — SmartSPOT image, see image/PROVENANCE.md
+#
+# A software update that was cut off while its files were put in place (the power went)
+# has left a journal behind. The files from before it are put back here, before the
+# hotspot program is started (smartspot_setup/update.py): at a start of the unit, and
+# whenever that program is started again without one. As long as there is no such
+# journal, which is always but then, this does not run.
+[Unit]
+Description=SmartSPOT: the previous files back after a software update that was interrupted
+Documentation=file:///usr/share/doc/smartspot/README.md
+ConditionPathExists=/usr/local/lib/smartspotd-update/journal.json
+Before=smartspotd.service smartspot-setup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/smartspot-setup/bin/smartspot-helper update-recover
+TimeoutStartSec=180
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target smartspotd.service

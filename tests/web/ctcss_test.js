@@ -60,7 +60,7 @@ const type = (el, v) => { el.value = v; (el.oninput || el.onchange)({ target: el
 T('the tab is in the page, right before Radio, and the radio keeps its own tone control', async () => {
   const nav = html.split('<nav class="tabs"')[1].split('</nav>')[0];
   eq([...nav.matchAll(/data-page="(\w+)"[^>]*>([^<]+)</g)].map(m => [m[1], m[2]]),
-     [['control', 'Control'], ['links', 'Links'], ['buttons', 'Buttons'], ['dtmf', 'DTMF'], ['ctcss', 'CTCSS'], ['radio', 'Radio'], ['system', 'System']], 'the tabs');
+     [['control', 'Control'], ['links', 'Links'], ['buttons', 'Buttons'], ['dtmf', 'DTMF'], ['ctcss', 'CTCSS'], ['radio', 'Radio'], ['system', 'System'], ['update', 'Update']], 'the tabs');
   ok(html.indexOf('<div id="page-ctcss" hidden>') > 0 && html.indexOf('<div id="page-ctcss" hidden>') < html.indexOf('<div id="page-radio" hidden>'), 'its page, hidden, before the Radio page');
   const page = html.split('<div id="page-ctcss" hidden>')[1].split('<div id="page-radio" hidden>')[0];
   for (const id of ['ctBanner', 'ctMap', 'ctRows', 'ctNone', 'btnCtAdd', 'ctWhy', 'ctAnnounce', 'ctAnnFollow', 'ctAnnTone', 'ctRadioTone', 'ctSoft', 'btnCtcss'])

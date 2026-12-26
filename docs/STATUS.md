@@ -15,6 +15,10 @@ are in [`API.md`](API.md), network ports per backend in
 
 - **The daemon and its dashboard**, with offline tests (`make test`, `make test-web`,
   `make test-radio`, `make test-ysf`, `make test-dstar`).
+- **An Update tab** ([`UPDATE.md`](UPDATE.md)): a software update and a system update of a
+  running unit, with offline tests (`make test-update`, `image/tests/test_update.py`,
+  `tests/update/run`).
+  The images 1.0.0 and 1.1.0 do not have it.
 - **The software vocoder by default** ([`VOCODER.md`](VOCODER.md)): a plugin built
   from pinned mbelib-neo source that the builder supplies. `make VOCODER_BACKEND=none`
   builds the daemon without it; the digital modes then need a DVSI stick.
@@ -111,5 +115,10 @@ None of these was run for this note.
       deviation. Decode a frame from a discriminator and from a speaker
       output. Check that handhelds with tone squelch on 250.3 Hz and on other tones
       open on their tone and on nothing else. Listen for it on a radio with no decoder.
+- [ ] **An update on a unit.** On a card with the Update tab: apply a software update made
+      for the images' system and restart; check that the new version runs, and that
+      `update-back` and a restart bring the one from before. Take the power away while
+      one is applied, a few times, and check that the unit comes up with the previous
+      version. Do a system update and restart. See how long each takes on a Pi Zero 2 W.
 - [ ] **Tailscale on a real tailnet.** The join and the private HTTPS route were
       tested against a stand-in control server only.

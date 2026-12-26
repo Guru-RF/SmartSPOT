@@ -1553,7 +1553,8 @@ class Settings(unittest.TestCase):
         for text, name in ((page, "index.html"), (css, "style.css")):
             for word in ("http://", "https://", "@import", "fonts.g", "url("):
                 self.assertNotIn(word, text.split("*/", 1)[1] if name == "style.css" else text, "%s fetches from elsewhere (%s)" % (name, word))
-        self.assertEqual([line for line in page.splitlines() if "<script" in line], ['<script src="app.js"></script>'])
+        self.assertEqual([line.strip() for line in page.splitlines() if "<script" in line],
+                         ['<script src="update.js" defer></script>', '<script src="app.js"></script>'])
         self.assertEqual(sorted(set(re.split("['\"]", u)[0] for u in js.split("https://")[1:])),
                          ["nominatim.openstreetmap.org/search", "nominatim.openstreetmap.org/search?format=json&limit=1&addressdetails=1&q=",
                           "operations.osmfoundation.org/policies/nominatim/", "www.openstreetmap.org/copyright"])
