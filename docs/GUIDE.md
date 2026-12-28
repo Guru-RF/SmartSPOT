@@ -3,12 +3,13 @@
 SmartSPOT turns a Raspberry Pi with a SmartSPOT radio board into an analog FM
 hotspot: what it does and how you use it on the air is in the
 [README](../README.md). This page is about the SD card images of version
-1.2.0: which one to take, how to check it, and where the rest is written
-down.
+1.2.0: which one to take, how to check it, and how to install it.
 
-The five images will be built from the tag `v1.2.0`. Board testing follows
-publication ([release decisions](../image/release/DECISIONS.md)). You can
-also [build an image yourself](../image/README.md#building).
+The five images are published in the
+[v1.2.0 release](https://github.com/Guru-RF/SmartSPOT/releases/tag/v1.2.0).
+Board testing follows publication
+([release decisions](../image/release/DECISIONS.md)). You can also
+[build an image yourself](../image/README.md#building).
 
 ## Which image
 
@@ -68,8 +69,79 @@ The same release also holds, for each image, its manifest
 bundle (`….bundle.partNN-of-MM.tar`, listed in `….bundle.SHA256SUMS`): the
 complete corresponding source of everything in the image.
 
-Then write the card and start the unit:
-[Writing the card](../image/README.md#writing-the-card) ·
+## Installation
+
+Write the image, power the Pi, and read this unit's own Wi-Fi and setup code.
+With no screen, the code is a file on the card. With a monitor, it is on the
+screen.
+
+### Write the card
+
+In Raspberry Pi Imager choose **Use custom** and write that `.img.xz` file.
+The first start grows the card to fill it.
+
+A 5th gen board (TI TLV320AIC3204) takes a `pi4-ti` or `pi5-ti` image. A 4th
+gen or older board (WM8960), including the Pi Zero 2 W, takes the matching
+`wm8960` image.
+
+Raspberry Pi Imager's own settings (host name, user, key, Wi-Fi) still work:
+cloud-init is left as the base image has it. Two things differ from stock: SSH
+takes keys only, never a password, and a Wi-Fi network given there is kept by
+this unit even while it cannot be joined.
+
+### No HDMI display
+
+1. Write the image, put the card in the Pi, and do not connect a screen.
+2. Power the Pi on and wait five minutes. The unit writes its credentials
+   while it runs.
+3. Switch the power off. Do not pull the card while the Pi is still on.
+4. Put the card in a computer and open the small partition, the one every
+   computer can read.
+5. Open `SMARTSPOT-ACCESS.txt`. The name is in capital letters. It holds this
+   unit's setup Wi-Fi name, its passphrase, and the setup code.
+6. Put the card back in the Pi and power it on.
+
+The Wi-Fi name looks like `SmartSPOT-Setup-XXXX`, with the last four
+characters of the board's serial number. The passphrase and the setup code
+were made on this unit at its first start. No other unit has the same ones,
+and neither is in the image.
+
+Join that Wi-Fi from a phone or a laptop. Most of them open the setup page
+by themselves (“sign in to network”). If not, open `http://192.168.249.1/`.
+Give the unit your own Wi-Fi, your callsign and an SSH key. As soon as it
+is on a normal network, its setup Wi-Fi switches off. The same pages are
+then at `http://smartspot-xxxx.local/`, behind the setup code from the file.
+
+### With an HDMI display
+
+1. Write the image and put the card in the Pi.
+2. Plug a monitor into the HDMI socket next to the power plug. A USB keyboard
+   is optional; you need it only for the dashboard keys.
+3. Power the Pi on. Leave the card in.
+
+The boot logo comes up, then the setup information. On a card nobody has set
+up yet, the screen shows the setup code and the passphrase of the setup Wi-Fi,
+the same words as in `SMARTSPOT-ACCESS.txt`. Nothing has to be switched off to
+read them.
+
+Join that Wi-Fi, or plug in a network cable. On a cable the unit asks for an
+address and answers at `http://smartspot-xxxx.local/`. The setup code is the
+one on the screen.
+
+When the hotspot program is ready, the screen changes by itself to the
+dashboard. It shows what is on the air, the S-meter, who is talking, the audio
+meter and its spectrum, your buttons, the links and the activity log. The
+keyboard at the unit needs no setup code. Sound stays on the radio and never
+comes out of the HDMI socket. The [manual](https://smartspot.app/manual#hdmi)
+lists the keys.
+
+### A network cable
+
+Ethernet comes first. If a cable gives the Pi an address, it does not start
+a setup Wi-Fi network. Open `http://smartspot-xxxx.local/` (the name is also
+in your router's device list) and sign in with the setup code from the screen
+or from `SMARTSPOT-ACCESS.txt`.
+
 [What the unit does when it starts](../image/README.md#what-the-unit-does-when-it-starts) ·
 [Finding a unit that has no screen](../image/README.md#finding-a-unit-that-has-no-screen)
 
