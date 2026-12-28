@@ -1,4 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Decisions for version 1.2.1
+
+## release-decision
+
+On 2026-12-28 the owner ordered SmartSPOT 1.2.1 built and published from
+`v1.2.1`. A missing boot is not a halt. This file does not claim that any
+1.2.1 image has been booted.
+
+What changed since 1.2.0:
+
+- The BrandMeister ID on the Links page is the 7-digit repeater ID. An SSID is refused. This is not a terminal login.
+- A SvxReflector auto-QSY is followed and announced. Not tried on the air.
+- The AllStar control says that `*#` disconnects and that a new node replaces the current one.
+- Settings that are not on the page are named as `/etc/smartspotd/smartspotd.conf`.
+- The user guide includes the install steps.
+
 # Decisions for version 1.2.0
 
 ## release-decision
