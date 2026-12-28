@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=SmartSPOT bench credential sheet and one minute of radio echo
+ConditionFirstBoot=yes
+RequiresMountsFor=/boot/firmware
+Wants=smartspot-setup.service
+After=smartspot-setup.service smartspotd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/smartspot-bench/bench.py
+Environment=LC_ALL=C
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

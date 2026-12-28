@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Exercise the real socket parser and the announcement worker stand-in, without hardware.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+cp -r src "$d/"
+(cd "$d/src" && git apply - < "$OLDPWD/image/bench-print/prompts.patch")
+cat > "$d/test.c" <<'END'
+#define main stock_tests
+#include "test_parrot.c"
+#undef main
+int main(void)
+{
+    begin();
+    NO("bench parrot", "Not ready");
+    NO("bench arbitrary words", "Bad request");
+    OK("bench printer");
+    T_CHECK(!strcmp(out.said, "~printer unavailable|"));
+    quiet(); fresh();
+    OK("parrot on"); ARMED(true); SILENT();
+    OK("bench parrot");
+    T_CHECK(!strcmp(out.said, "~parrot is on|"));
+    quiet(); ARMED(true);
+    OK("parrot off"); ARMED(false);
+    end();
+    return t_done("bench");
+}
+END
+mkdir "$d/build"
+cd tests/radio
+make -s SRC="$d/src" BUILD="$d/build" -f Makefile -f - "$d/build/test" <<'END'
+$(BUILD)/test: $(BUILD)/../test.c rig.c ../vocoder/t_log.c
+	@mkdir -p $(BUILD)/tmp
+	$(CC) $(CFLAGS) -I. -I$(SRC) -o $@ $^ $(addprefix $(SRC)/,$(addsuffix .c,$(PARTS) $(NEW) $(SOFT))) $(LIBS)
+END
+T_TMPDIR="$d/build/tmp" "$d/build/test"

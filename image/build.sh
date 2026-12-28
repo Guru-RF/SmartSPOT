@@ -112,6 +112,8 @@
 #                                   No other voice can be put in an image (image/verify)
 #   SMARTSPOT_VOICE_DIR=dir         with it: the voice's three files, each as pinned (en_US-kristin-medium.onnx,
 #                                   en_US-kristin-medium.onnx.json, MODEL_CARD). The voice is never fetched
+#   SMARTSPOT_BENCH_PRINT=0         1: local pi4-ti TEST only, with Pico. Prints credentials and transmits
+#                                   before poweroff (bench-print/README.md).
 #   SMARTSPOT_KEEP_SOURCE=1         0 removes /opt/smartspot (this source tree) after the build
 #   SMARTSPOT_BASE_IMAGE=file       a base image that is already here (.img or .img.xz, NOT checked)
 #   SMARTSPOT_KEEP_IMG=0            1 keeps the uncompressed image in the work directory
@@ -131,6 +133,7 @@ PROFILE=${SMARTSPOT_PROFILE:-public}
 TARGET=${SMARTSPOT_TARGET:-legacy}
 VOCODER=${SMARTSPOT_VOCODER:-none}
 RELEASE=${SMARTSPOT_RELEASE:-0}
+BENCH_PRINT=${SMARTSPOT_BENCH_PRINT:-0}
 DEV_KEYS=${SMARTSPOT_DEV_AUTHORIZED_KEYS:-}
 BENCH_ACK=${SMARTSPOT_PRIVATE_BENCH:-}
 BENCH_WORD=owner-only-not-for-distribution
@@ -176,6 +179,14 @@ check_settings() {
     case $PROFILE in public | dev | bench) ;; *) die "SMARTSPOT_PROFILE is 'public', 'dev' or 'bench', not '$PROFILE'" ;; esac
     case $VOCODER in none | mbelib-neo) ;; *) die "SMARTSPOT_VOCODER is 'none' or 'mbelib-neo', not '$VOCODER'" ;; esac
     case $RELEASE in 0 | 1) ;; *) die "SMARTSPOT_RELEASE is 0 or 1, not '$RELEASE'" ;; esac
+    case $BENCH_PRINT in
+    0) ;;
+    1)
+        [ "$RELEASE" = 0 ] || die "SMARTSPOT_RELEASE=1 refuses SMARTSPOT_BENCH_PRINT"
+        [ "$TARGET" = pi4-ti ] && [ "$PICO" = 1 ] || die "SMARTSPOT_BENCH_PRINT needs SMARTSPOT_TARGET=pi4-ti and SMARTSPOT_PICO=1"
+        ;;
+    *) die "SMARTSPOT_BENCH_PRINT is 0 or 1" ;;
+    esac
     [ "$TARGET" = legacy ] || target_field 1 >/dev/null ||
         die "SMARTSPOT_TARGET: '$TARGET' is neither 'legacy' nor a target of image/targets.conf ($(targets | tr '\n' ' ' | sed 's/ $//'))"
     [ "$PROFILE" != bench ] || [ "$VOCODER" = none ] ||
@@ -274,6 +285,8 @@ resolve_version() {
     if [ "$RELEASE" = 1 ]; then
         release_checks
         VERSION=$RELEASE_VERSION
+    elif [ "$BENCH_PRINT" = 1 ]; then
+        VERSION=$(git -C "$SRC" rev-parse --short HEAD)-bench-print
     else
         if [ -n "$VERSION" ] && release_like "$VERSION"; then
             die "SMARTSPOT_VERSION=$VERSION looks like a release. A release is made with SMARTSPOT_RELEASE=1 only
@@ -385,6 +398,7 @@ host_main() {
         "${mounts[@]}" \
         -e SMARTSPOT_IN_CONTAINER=1 -e SMARTSPOT_FETCH_ONLY="$fetch_only" -e SMARTSPOT_VERSION="$VERSION" \
         -e SMARTSPOT_TARGET="$TARGET" -e SMARTSPOT_VOCODER="$VOCODER" -e SMARTSPOT_RELEASE="$RELEASE" \
+        -e SMARTSPOT_BENCH_PRINT="$BENCH_PRINT" \
         -e SMARTSPOT_PROFILE="$PROFILE" -e SMARTSPOT_DEV_AUTHORIZED_KEYS="$DEV_KEYS" \
         -e SMARTSPOT_PRIVATE_BENCH="$BENCH_ACK" -e SMARTSPOT_MBELIB_NEO_DIR="$NEO_DIR" -e SMARTSPOT_PFFFT_DIR="$PFFFT_DIR" \
         -e SMARTSPOT_HOSTNAME="$HOSTNAME_NEW" -e SMARTSPOT_TI_OUTPUT_MAX="$TI_OUTPUT_MAX" -e SMARTSPOT_GROW_MB="$GROW_MB" -e SMARTSPOT_CLOUD_INIT="$CLOUD_INIT" \
@@ -750,6 +764,7 @@ copy_source() {
     rm -rf "$MNT/opt/smartspot"
     mkdir -p "$MNT/opt/smartspot"
     tar -C "$SRC" \
+        --exclude=./image/bench-print \
         --exclude=./.git --exclude=./.claude --exclude=./.worktrees --exclude=./smartspotd --exclude=./ah-test \
         --exclude='*.o' --exclude='./src/*.d' --exclude='./tests/*.d' --exclude=./config/smartspotd.conf --exclude=./user.csv \
         --exclude=./image/work --exclude=./image/out --exclude='*.pyc' --exclude=__pycache__ \
@@ -762,6 +777,9 @@ copy_source() {
 
     # What customize.sh needs and what does not belong in the image: on a tmpfs.
     mkdir -p "$MNT/tmp/inputs"
+    if [ "$BENCH_PRINT" = 1 ]; then
+        cp -r "$HERE/bench-print" "$MNT/tmp/inputs/"
+    fi
     tar -C "$CACHE/wm8960-$PIN_WM8960_COMMIT" --exclude=./.git --exclude=./.complete -cf - . |
         tar -C "$MNT/tmp/inputs" --no-same-owner --one-top-level=wm8960 -xf -
     cp "$CACHE/tailscale-archive-keyring.gpg" "$MNT/tmp/inputs/"
@@ -792,8 +810,11 @@ copy_source() {
 # inside the image. A TI image builds no WM8960 driver, so its source is not there.
 build_sources() {
     local s=$B/sources
+    local -a omit=(--exclude=./image/bench-print)
+    if [ "$BENCH_PRINT" = 1 ]; then omit=(); fi
     rm -rf "$s" && mkdir -p "$s"
     tar -C "$SRC" --sort=name --owner=0 --group=0 --numeric-owner \
+        "${omit[@]}" \
         --exclude=./.git --exclude=./.claude --exclude=./.worktrees --exclude=./smartspotd --exclude=./ah-test \
         --exclude='*.o' --exclude='./src/*.d' --exclude='./tests/*.d' --exclude=./config/smartspotd.conf --exclude=./user.csv \
         --exclude=./image/work --exclude=./image/out --exclude='*.pyc' --exclude=__pycache__ \
@@ -817,6 +838,7 @@ build_sources() {
 run_customize() {
     step "customize.sh (inside the image)"
     in_image SMARTSPOT_IMAGE=1 SMARTSPOT_VERSION="$VERSION" SMARTSPOT_PROFILE="$PROFILE" \
+        SMARTSPOT_BENCH_PRINT="$BENCH_PRINT" \
         SMARTSPOT_TARGET="$TARGET" SMARTSPOT_VOCODER="$VOCODER" \
         SMARTSPOT_HOSTNAME="$HOSTNAME_NEW" SMARTSPOT_TI_OUTPUT_MAX="$TI_OUTPUT_MAX" SMARTSPOT_CLOUD_INIT="$CLOUD_INIT" SMARTSPOT_PICO="$PICO" \
         SMARTSPOT_KEEP_SOURCE="$KEEP_SOURCE" SMARTSPOT_VOICE="$VOICE" SMARTSPOT_PIPER_RELEASE="$PIPER_RELEASE" SMARTSPOT_PIPER_SHA256="$PIN_PIPER_SHA256" \

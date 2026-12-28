@@ -1,0 +1,45 @@
+--- a/engine.c
++++ b/engine.c
+@@ -1852,7 +1852,16 @@
+
+ void engine_radio_set(engine_t *e) { e->used_ms = mono_ms(); }
+
+-bool engine_quiet(const engine_t *e) { return engine_uses(e) == 0; }
++/* The bench waits for the entire spoken prompt, including asynchronous rendering. */
++bool engine_quiet(const engine_t *e) { return engine_uses(e) == 0 && !ann_worker_busy(e->aw); }
++
++bool engine_bench_prompt(engine_t *e, bool printer)
++{
++    if (!engine_quiet(e) || (!printer && !e->parrot_on))
++        return false;
++    announce_text(e, printer ? "~printer unavailable" : "~parrot is on");
++    return true;
++}
+
+ unsigned engine_uses(const engine_t *e)
+ {
+--- a/engine.h
++++ b/engine.h
+@@ -311,6 +311,7 @@
+ engine_parrot_result_t engine_parrot_arm(engine_t *e, bool on);
+ bool engine_parrot_armed(const engine_t *e);
+ bool engine_parrot_playing(const engine_t *e);
++bool engine_bench_prompt(engine_t *e, bool printer);
+ /* Select an EchoLink node by callsign (resolved against the directory). */
+ bool engine_api_select_call(engine_t *e, int slot, const char *call);
+ bool engine_api_mute(engine_t *e, int link, uint32_t tg, bool on);
+--- a/radioctl.c
++++ b/radioctl.c
+@@ -1240,6 +1240,12 @@
+         do_ctcss_set(c, i, line + 10);
+     } else if (!strcmp(line, "parrot on") || !strcmp(line, "parrot off")) {
+         do_parrot(c, i, line[8] == 'n');
++    } else if (!strcmp(line, "bench printer") || !strcmp(line, "bench parrot")) {
++        const char *why = in_the_way(c, ASK_PARROT);
++        if (why || !engine_bench_prompt(c->eng, !strcmp(line, "bench printer")))
++            refuse(c, i, why ? why : "Not ready");
++        else
++            answer(c, i, "{\"ok\":true}");
+     } else if (!strcmp(line, "test-stop")) {
+         engine_test_stop(c->eng, "stopped");
+         answer(c, i, "{\"ok\":true,\"left_ms\":0}");
