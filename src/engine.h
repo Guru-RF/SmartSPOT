@@ -288,6 +288,7 @@ bool        engine_link_info(const engine_t *e, int idx, slot_type_t *type,
 /* Which link that is: its token in [slots], and where it went when the program started (config_link_dest()). */
 bool        engine_link_id(const engine_t *e, int idx, char *token, size_t cap, const char **dest);
 bool        engine_link_connected(const engine_t *e, int idx);
+bool        engine_link_uses_cert(const engine_t *e, int idx);
 int         engine_slot_for_link(const engine_t *e, int link);   /* DTMF digit, or -1 */
 int         engine_muted_list(const engine_t *e, int *links, uint32_t *tgs, int max);
 

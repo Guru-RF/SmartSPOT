@@ -415,6 +415,46 @@ test('standalone Links waits for the control socket and keeps refused edits', as
   await B.click(B.page('control'));
   eq([B.prompts, B.el('page-links').hidden, node.sysop, writes.length], [2, true, 'New', 2], 'saved');
 });
+test('live Links offers one confirmed reset only for a signed-in certificate SvxLink', async () => {
+  const links = ['svxlink', 'brandmeister', 'allstar', 'svxlink', 'echolink', 'dstar', 'svxlink', 'fusion']
+    .map((network, i) => ({ slot: i + 1, network, default_tg: 1 }));
+  links[0].uses_cert = false;
+  links[3].uses_cert = true;
+  // Slot 7 represents a snapshot without the flag. Slot -1 has no digit for reset_cert.
+  links.push({ slot: -1, network: 'svxlink', uses_cert: true, default_tg: 1 });
+  const show = async B => {
+    B.window.onMsg({ type: 'state', engine: { selected: { slot: 1 } }, links });
+    await B.click(B.el('btnLinksToggle'));
+    eq(B.el('linkGrid').children.length, links.length, 'all rows shown');
+  };
+  const remove = B => B.el('linkGrid').querySelectorAll('button').filter(b => b.textContent === 'Remove certificate');
+  const B = browser({ pathname: '/' }), sent = [], prompts = [];
+  await show(B);
+  eq(remove(B).length, 0, 'signed out');
+  B.window.cmd = async (op, data) => { if (op !== 'get_config') sent.push([op, data]); return { ok: true }; };
+  B.window.setAuthed(true);
+  const slots = () => remove(B).map(b => b.closest('.linkrow').querySelector('.slot').textContent);
+  eq(slots(), ['4'], 'certificate row only');
+  const button = remove(B)[0];
+  if (button) {
+    B.window.confirm = text => { prompts.push(text); return prompts.length === 2; };
+    await B.click(button);
+    ok(/deletes the current certificate.*link drops until the reflector sysop signs the new request/is.test(prompts[0]), 'warn before deleting');
+    eq(sent, [], 'cancel sends nothing');
+    await B.click(button);
+    eq(sent, [['reset_cert', { slot: 4 }]], 'only reset the clicked slot, with no second restart');
+  }
+  B.window.onMsg({ type: 'state', engine: { selected: { slot: 1 } }, links: [
+    { slot: 0, network: 'svxlink', uses_cert: true }, links[3], { ...links[1], uses_cert: true }
+  ] });
+  eq(slots(), ['0', '4'], 'all certificate SvxLink rows, even slot zero, and never another network');
+  B.window.setAuthed(false);
+  eq(remove(B).length, 0, 'removed on logout');
+  const guest = browser({ session: 401 });
+  await guest.run(100);
+  await show(guest);
+  eq(remove(guest).length, 0, 'guest');
+});
 test('a guest has none of it', async () => {
   const B = browser({ lookup: OSM, session: 401 }); await B.run(3000);
   eq([B.el('page-links'), B.asked.some(q => /links|lookup/.test(q.url))], [null, false], 'a guest');

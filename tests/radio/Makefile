@@ -118,6 +118,10 @@ test: $(BUILD)/test_gate $(BUILD)/test_radio $(BUILD)/test_cal $(BUILD)/test_nor
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_station
 	T_TMPDIR=$(BUILD)/tmp $(TEST_WRAP) $(BUILD)/test_remote
 
+# Only test_select gives a stand-in reflector real files to remove.
+$(BUILD)/test_select: $(SRC)/pki.c
+$(BUILD)/test_select: LIBS += $(SRC)/pki.c -Wl,--wrap=reflector_uses_cert,--wrap=reflector_reset_cert_files,--wrap=reflector_stop,--wrap=reflector_start
+
 # test_gate, test_radio, test_cal, test_norm, test_smeter, test_meter, test_tap, test_over, test_rssi, test_monitors, test_linger, test_band, test_select, test_codes, test_tone, test_together, test_loud, test_parrot, test_live, test_onset, test_squelch, test_reply, test_defaults, test_ctcss, test_emphasis, test_subaudio, test_station, test_remote, and standin: the same parts running in real time, for the pages
 $(BUILD)/%: %.c rig.c ../vocoder/t_log.c $(SRC)/audio.c $(addprefix $(SRC)/,$(addsuffix .c,$(PARTS) $(NEW) $(SOFT))) $(HDRS)
 	@mkdir -p $(BUILD)
