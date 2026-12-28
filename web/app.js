@@ -957,7 +957,12 @@ function linksPost(op, data) {
       return m;
     });
 }
+const BM_ID_HINT = 'In Radio ID, enter the 7-digit repeater ID without an SSID. This BrandMeister link is not a terminal connection.';
 function linksSave(sets, what, part) {
+  if (sets.some(s => s.section === 'brandmeister' && s.key === 'radio_id' && !/^[0-9]{7}$/.test(s.value))) {
+    showLinks(BM_ID_HINT);
+    return false;
+  }
   if (!PROXIED) return saveDirectLinks(sets, what, part);
   const saved = linksSent(part);
   return linksPost('set', { sets }).then(m => {
@@ -1983,7 +1988,8 @@ function fieldInput(sec, k, v, cls) {
   if (SECRET_KEYS.has(k))
     return `<label class="${(cls || '').trim()}">${label}<input type="password" autocomplete="new-password" data-sec="${sec}" data-key="${k}" data-type="secret" placeholder="${v === '***' ? '•••• set — blank keeps it' : '(not set)'}"></label>`;
   const num = (typeof v === 'number');
-  return `<label class="${(cls || '').trim()}">${label}<input data-sec="${sec}" data-key="${k}"${num ? ' inputmode="numeric"' : ''} value="${esc(String(v))}"></label>`;
+  const hint = sec === 'brandmeister' && k === 'radio_id' ? `<span class="cfg-hint">${BM_ID_HINT}</span>` : '';
+  return `<label class="${(cls || '').trim()}">${label}<input data-sec="${sec}" data-key="${k}"${num ? ' inputmode="numeric"' : ''} value="${esc(String(v))}">${hint}</label>`;
 }
 function moduleSelect(sec, key, cur, label) {
   const c = Number(cur);
