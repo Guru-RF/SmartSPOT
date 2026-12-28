@@ -391,7 +391,11 @@ function renderLinks() {
       ctrlsHtml = `<input class="qtype" inputmode="numeric" placeholder="other TG…" title="Type a talkgroup / node not in the list, then Enter">`;
       if (!isMon) ctrlsHtml += `<button class="act-mute ${isMuted ? 'on' : ''}">${isMuted ? 'Muted' : 'Mute'}</button>`;
     }
-    ctrlsHtml += authed ? '<button class="act-recon" title="Bounce this link\'s backend">Reconnect</button>' : '';
+    if (authed) {
+      ctrlsHtml += '<button class="act-recon" title="Bounce this link\'s backend">Reconnect</button>';
+      if (L.network === 'svxlink' && L.uses_cert === true && L.slot >= 0)
+        ctrlsHtml += '<button class="act-remove-cert">Remove certificate</button>';
+    }
     if (GUEST) ctrlsHtml = '';   /* to look only: no box to type in, no button */
 
     const row = document.createElement('div');
@@ -408,6 +412,11 @@ function renderLinks() {
     if (GUEST) { grid.appendChild(row); continue; }   /* ... and nothing happens on a click */
     const rbtn = row.querySelector('.act-recon');
     if (rbtn) rbtn.onclick = () => cmd('reconnect', { slot: L.slot }).then(r => { if (r.ok) flash(`reconnecting ${L.network}…`); });
+    const removeCert = row.querySelector('.act-remove-cert');
+    if (removeCert) removeCert.onclick = () => {
+      if (!confirm(`Remove certificate for SvxLink slot ${L.slot}?\n\nThis deletes the current certificate and restarts the link. The link drops until the reflector sysop signs the new request.`)) return;
+      cmd('reset_cert', { slot: L.slot }).then(r => flash(r.ok ? `Re-enrolling SvxLink slot ${L.slot}…` : (r.error || 'Certificate reset failed')));
+    };
     const sel = row.querySelector('.qsel');   /* D-STAR module dropdown */
     if (sel) sel.onchange = () => { if (sel.value.startsWith('m:')) cmd('module', { slot: L.slot, module: sel.value.slice(2) }); };
     const qt = row.querySelector('.qtype');     /* type box: other TG, or an EchoLink callsign */
@@ -816,7 +825,7 @@ function setAuthed(on) {
   $('links-locked').hidden = on;    /* Links tab: locked prompt vs the editor */
   $('links-edit').hidden = !on;
   if (on) loadConfig();
-  if (S) renderLinks();   /* show/hide the admin-only Reconnect buttons */
+  if (S) renderLinks();   /* show/hide the admin-only link controls */
 }
 
 /* ---- settings (config) — login-gated; saves persist to /etc ---- */

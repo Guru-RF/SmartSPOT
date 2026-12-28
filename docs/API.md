@@ -255,7 +255,8 @@ Whether there is a carrier is told by `tx`, the snapshot and the `carrier` of a 
     { "slot": 1, "link": "svxlink", "dest": "be.svx.link",   // which link it is, and where it goes: "select" below
       "network": "svxlink", "name": "be.svx.link", "label": "Belgium",
       "connected": true, "priority": 0, "default_tg": 1745,
-      "monitor": [4,6,8,23,2000,8400,8401,8670] },
+      "monitor": [4,6,8,23,2000,8400,8401,8670],
+      "uses_cert": true },    // SvxLink only, false for key authentication
     { "slot": 2, "link": "brandmeister", "dest": "BrandMeister",
       "network": "brandmeister", "label": "", "connected": true,
       "default_tg": 0, "monitor": [206,2061] }

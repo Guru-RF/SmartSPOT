@@ -7,6 +7,7 @@
 #include "t.h"
 #include "rig.h"
 #include "control.h"
+#include "pki.h"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -60,7 +61,7 @@ static void up(void)
 	}
 	memset(L, 0, sizeof L);
 	L[BE]   = (engine_link_t){ .type = SLOT_SVXLINK, .refl = IT, .default_tg = 9, .name = c->reflector[0].domain, .label = "Belgium" };
-	L[UK]   = (engine_link_t){ .type = SLOT_SVXLINK, .refl = IT, .default_tg = 235, .name = c->reflector[1].host, .label = "UK", .index = 1 };
+	L[UK]   = (engine_link_t){ .type = SLOT_SVXLINK, .refl = (void *)&c->reflector[1], .default_tg = 235, .name = c->reflector[1].host, .label = "UK", .index = 1 };
 	L[BM]   = (engine_link_t){ .type = SLOT_BRANDMEISTER, .bm = IT, .default_tg = 91, .name = "brandmeister" };
 	L[ASL]  = (engine_link_t){ .type = SLOT_ALLSTAR, .allstar = IT, .default_tg = 41522, .name = "allstar" };
 	L[DS]   = (engine_link_t){ .type = SLOT_DSTAR, .dstar = IT, .default_tg = 2, .name = "dstar", .label = "DCS011" };
@@ -262,6 +263,61 @@ static void what_is_told(void)
 	T_CHECK_MSG(strstr(ask("{\"id\":\"g\",\"cmd\":\"get_state\"}\n"), "\"link\":\"svxlink2\",\"dest\":\"uk.example port 5301\""), "%.2000s", heard);
 	down();
 }
+
+#ifndef T_NO_DEST
+/* Only the second reflector uses a certificate. Stand in for its network thread,
+ * but let the engine do the bounce and pki.c delete real temporary files. */
+static char cert_dir[320];
+static int step;
+bool __wrap_reflector_uses_cert(const reflector_t *r) { return r == L[UK].refl; }
+void __wrap_reflector_stop(reflector_t *r) { T_CHECK(r == L[UK].refl); T_EQ(step++, 0); }
+int __wrap_reflector_reset_cert_files(reflector_t *r)
+{
+	T_CHECK(r == L[UK].refl);
+	T_EQ(step++, 1);
+	return pki_reset_cert(cert_dir, "N0TEST");
+}
+int __wrap_reflector_start(reflector_t *r) { T_CHECK(r == L[UK].refl); T_EQ(step++, 2); return 0; }
+
+static void reset_cert(void)
+{
+	T_CASE("the snapshot distinguishes certificate and key authentication on live reflectors");
+	up();
+	const char *s = state("certificate mode");
+	for (int i = BE; i <= UK; i++) {
+		const char *row = strstr(s, i == BE ? "{\"slot\":1,\"link\":\"svxlink\"" : "{\"slot\":2,\"link\":\"svxlink2\"");
+		const char *end = row ? json(row) : NULL;
+		const char *flag = row ? strstr(row, i == BE ? "\"uses_cert\":false" : "\"uses_cert\":true") : NULL;
+		T_CHECK(end && flag && flag < end);
+	}
+
+	T_CASE("one signed-in reset stops the selected reflector, deletes its files and restarts it once");
+	snprintf(cert_dir, sizeof cert_dir, "%s/cert-XXXXXX", getenv("T_TMPDIR") ? getenv("T_TMPDIR") : ".");
+	if (!mkdtemp(cert_dir)) { perror("mkdtemp"); exit(2); }
+	const char *files[] = { "N0TEST.key", "N0TEST.csr", "N0TEST.crt", "ca-bundle.crt" };
+	char paths[4][360];
+	for (int i = 0; i < 4; i++) {
+		snprintf(paths[i], sizeof paths[i], "%s/%s", cert_dir, files[i]);
+		int f = open(paths[i], O_CREAT | O_EXCL | O_WRONLY, 0600);
+		T_CHECK(f >= 0);
+		if (f >= 0) close(f);
+	}
+	const char *reset = "{\"id\":\"r\",\"cmd\":\"reset_cert\",\"slot\":2}\n";
+	T_CHECK(strstr(ask(reset), "\"error\":\"auth required\""));
+	T_CHECK(strstr(ask("{\"id\":\"a\",\"type\":\"auth\",\"user\":\"owner\",\"pass\":\"made-up-word\"}\n"), "\"authed\":true"));
+	T_CHECK(strstr(ask("{\"id\":\"k\",\"cmd\":\"reset_cert\",\"slot\":1}\n"), "\"ok\":false"));
+	T_CHECK(strstr(ask(reset), "\"cert_reset\":true,\"reconnecting\":true"));
+	T_WAIT(!engine_busy(R.eng, rig_now + 60000), 1000);
+	if (engine_busy(R.eng, rig_now + 60000)) { T_CHECK(false); exit(1); }
+	T_EQ(step, 3);
+	for (int i = 0; i < 4; i++) {
+		T_EQ(access(paths[i], F_OK) == 0, i == 3);
+		unlink(paths[i]);
+	}
+	T_EQ(rmdir(cert_dir), 0);
+	down();
+}
+#endif
 
 static void to_that_link(void)
 {
@@ -469,6 +525,7 @@ int main(void)
 {
 #ifndef T_NO_DEST
 	the_same_words();
+	reset_cert();
 #endif
 	what_is_told();
 	the_biggest();

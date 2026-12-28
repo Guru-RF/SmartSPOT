@@ -472,6 +472,12 @@ bool engine_link_connected(const engine_t *e, int idx)
 {
     return idx >= 0 && idx < e->n_links && e->link_up[idx];
 }
+bool engine_link_uses_cert(const engine_t *e, int idx)
+{
+    if (idx < 0 || idx >= e->n_links) return false;
+    const engine_link_t *L = &e->links[idx];
+    return L->type == SLOT_SVXLINK && L->refl && reflector_uses_cert(L->refl);
+}
 int engine_slot_for_link(const engine_t *e, int link)
 {
     for (int d = 0; d < 10; d++) if (e->slot_link[d] == link) return d;
@@ -3191,8 +3197,8 @@ bool engine_api_reset_cert(engine_t *e, int slot)
 {
     if (!e || slot < 0 || slot >= 10) return false;
     int link = e->slot_link[slot];
-    engine_link_t *L = link_at(e, link);
-    if (!L || L->type != SLOT_SVXLINK || !L->refl || !reflector_uses_cert(L->refl)) return false;
+    if (!engine_link_uses_cert(e, link)) return false;
+    engine_link_t *L = &e->links[link];
 
     bool expected = false;
     if (!atomic_compare_exchange_strong(&e->link_bouncing[link], &expected, true))

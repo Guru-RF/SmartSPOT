@@ -1629,23 +1629,24 @@ static void build_snapshot(control_t *c, const char *id, char *out, size_t cap)
         json_escape(lesc, sizeof lesc, label ? label : "");
         engine_link_id(e, i, token, sizeof token, &dest);
         json_escape(desc, sizeof desc, dest);
-        /* D-STAR links carry their letter<->code module map (from dstar.c's table)
-         * so the dashboard dropdown doesn't hardcode A/B/Q=1/2/3 itself. */
-        char modbuf[900]; modbuf[0] = '\0';   /* 26 modules => ~640 bytes */
-        if (t == SLOT_DSTAR) {
+        char extra[900]; extra[0] = '\0';
+        if (t == SLOT_SVXLINK) {
+            snprintf(extra, sizeof extra, ",\"uses_cert\":%s", engine_link_uses_cert(e, i) ? "true" : "false");
+        } else if (t == SLOT_DSTAR) {
+            /* The dashboard dropdown uses dstar.c's letter-to-code map. */
             size_t mo = 0;
-            JAPPEND(modbuf, sizeof modbuf, mo, ",\"modules\":[");
+            JAPPEND(extra, sizeof extra, mo, ",\"modules\":[");
             for (int m = 0; m < DSTAR_MODULE_COUNT; m++)
-                JAPPEND(modbuf, sizeof modbuf, mo, "%s{\"letter\":\"%c\",\"code\":%u}",
+                JAPPEND(extra, sizeof extra, mo, "%s{\"letter\":\"%c\",\"code\":%u}",
                         m ? "," : "", dstar_modules[m].letter, dstar_modules[m].code);
-            JAPPEND(modbuf, sizeof modbuf, mo, "]");
+            JAPPEND(extra, sizeof extra, mo, "]");
         }
         o += (size_t)snprintf(out + o, cap - o,
             "%s{\"slot\":%d,\"link\":\"%s\",\"dest\":\"%s\",\"network\":\"%s\",\"name\":\"%s\",\"label\":\"%s\","
             "\"connected\":%s,\"priority\":%d,\"default_tg\":%u,\"active_tg\":%u,\"monitor\":%s%s}",
             first ? "" : ",", slot, token, desc, net_str(t), nesc, lesc,
             engine_link_connected(e, i) ? "true" : "false",
-            prio, def_tg, engine_link_active_tg(e, i), monbuf, modbuf);
+            prio, def_tg, engine_link_active_tg(e, i), monbuf, extra);
         first = false;
     }
     o += (size_t)snprintf(out + o, cap - o, "],");
