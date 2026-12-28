@@ -365,6 +365,9 @@ function renderLinks() {
       return `<span class="${cls}" data-tg="${t}" ` +
         `title="${nm ? esc(nm) + ' — ' : ''}${t}${home ? ' (home)' : ''}${m ? ' · MUTED' : ''}${GUEST ? '' : ' — click to switch, hold to mute'}">${nm ? esc(nm) : t}</span>`;
     }).join('');
+    const nodeNote = L.network === 'allstar'
+      ? '<span class="montg-note">Dial <code>*#</code> on your radio to disconnect. Connecting to another node replaces the current call without bridging the nodes.</span>'
+      : '';
     const isEcho = L.network === 'echolink';
 
     /* D-STAR: a module dropdown (its "TGs" are modules A-Z, not a monitor list).
@@ -399,7 +402,7 @@ function renderLinks() {
       <div>
         <div class="net">${esc(L.network)}${L.label ? '<span class="label">' + esc(L.label) + '</span>' : ''}</div>
         <div class="meta"><span class="conn ${L.connected ? 'up' : ''}">${L.connected ? '● up' : '○ down'}</span> · home ${homeTxt}</div>
-        ${isMon ? `<div class="montgs"><span class="montgs-cap">monitor</span>${monChips || '<span class="montg-none">—</span>'}${L.network === 'allstar' ? '<span class="montg-note">single node</span>' : ''}</div>` : ''}
+        ${isMon ? `<div class="montgs"><span class="montgs-cap">monitor</span>${monChips || '<span class="montg-none">—</span>'}${nodeNote}</div>` : ''}
       </div>
       <div class="ctrls">${ctrlsHtml}</div>`;
     if (GUEST) { grid.appendChild(row); continue; }   /* ... and nothing happens on a click */
