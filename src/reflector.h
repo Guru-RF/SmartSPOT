@@ -46,6 +46,7 @@ typedef enum {
     RE_DISCONNECTED,
     RE_TALKER_START,
     RE_TALKER_STOP,
+    RE_REQUEST_QSY,
 } reflector_event_type_t;
 
 typedef struct {

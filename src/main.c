@@ -324,6 +324,7 @@ int main(int argc, char **argv)
                 const char *t = ev.type == RE_CONNECTED    ? "CONNECTED"
                               : ev.type == RE_DISCONNECTED  ? "DISCONNECTED"
                               : ev.type == RE_TALKER_START  ? "TALKER_START"
+                              : ev.type == RE_REQUEST_QSY   ? "REQUEST_QSY"
                                                             : "TALKER_STOP";
                 log_info("reflector event: %s tg=%u cs=%s", t, ev.tg, ev.callsign);
             }

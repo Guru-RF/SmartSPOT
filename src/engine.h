@@ -237,7 +237,7 @@ typedef enum {
     EV_TALKER,     /* talker start/stop (i0 = active, text = callsign; b0: more
                     * of the same talker of the same over, told again)        */
     EV_SELECT,     /* selection changed (text = source: dtmf/api/boot/...)    */
-    EV_FOLLOW,     /* auto-QSY follow to an active monitored TG               */
+    EV_FOLLOW,     /* followed a monitored talker or a reflector QSY          */
     EV_REVERT,     /* idle revert to the home TG                              */
     EV_TX,         /* engine state-machine / cos change (i0 = state, b0=cos)  */
     EV_OVER,       /* over ended (text = "in"/"out", d0 = seconds)            */

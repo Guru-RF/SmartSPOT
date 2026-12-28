@@ -145,7 +145,7 @@ struct engine {
                                    * a strictly-higher-priority talker preempts it    */
 
     /* Auto-follow TG-ID gating (announce_min_sec / announce_mix_pct):
-     * follow_pending = a QSY-follow awaits a >=announce_min_ms over before its ID
+     * follow_pending = a monitored TG awaits a >=announce_min_ms over before its ID
      * is spoken (then mixed UNDER the live feed). sel_announced = the current
      * selection was actually spoken (gates the matching idle-revert announce, so
      * a brief kerchunk stays silent on both ends). follow_link/_tg name it. */
@@ -2406,9 +2406,28 @@ void engine_on_reflector_event(engine_t *e, const reflector_event_t *ev, int lin
             emit_ev(e, EV_LINK, link, 0, 0, false, 0.0, NULL);
         }
         break;
+    case RE_REQUEST_QSY: {
+        engine_link_t *L = link_at(e, link);
+        if (!L || L->type != SLOT_SVXLINK || !L->refl || !ev->tg) break;
+        if (link == e->cur_link && ev->tg == e->cur_tg) break;
+        if (e->hard_locked || is_muted(e, link, ev->tg) || e->cos_open || e->tx_stop_at) break;
+        if (link != e->cur_link && selection_focused(e)) break;
+        if (e->state == ENG_TX && e->rx_link != link) break;
+
+        /* Auto-QSY can arrive while the last over drains. The destination
+         * may stay silent, so announce the move without waiting for a talker. */
+        log_info("engine: reflector %s requested QSY to TG %u", host, ev->tg);
+        select_link_tg(e, link, ev->tg);
+        linger_arm(e);
+        e->follow_pending = false;
+        e->sel_announced = true;
+        announce_selection(e, L, ev->tg);
+        emit_ev(e, EV_FOLLOW, link, ev->tg, 0, false, 0.0, NULL);
+        break;
+    }
     case RE_TALKER_START:
         log_info("engine: talker %s on %s TG %u", ev->callsign, host, ev->tg);
-        engine_on_net_talker(e, link, ev->tg);   /* QSY to hear an active monitored TG */
+        engine_on_net_talker(e, link, ev->tg);
         /* The name is for this TG. One of a TG that is only monitored does not push out who talks on the selected one. */
         if (link >= 0 && link < e->n_links) {
             uint32_t sel = audio_tg(e, link);

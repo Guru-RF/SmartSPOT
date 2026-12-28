@@ -170,6 +170,14 @@ int refmsg_parse_talker(const uint8_t *p, size_t plen,
     return refmsg_parse_string_at(p, plen, 6, cs, cs_cap);
 }
 
+int refmsg_parse_request_qsy(const uint8_t *p, size_t plen, uint32_t *tg)
+{
+    if (plen != 6) return -1;
+    *tg = rd_be32(p + 2);
+    /* Zero asks the server to choose a TG in the client-to-server direction. */
+    return *tg ? 0 : -1;
+}
+
 int refmsg_parse_start_udp_enc(const uint8_t *p, size_t plen,
                                uint8_t *iv, size_t *iv_len,
                                uint8_t *key, size_t *key_len)
