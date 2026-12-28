@@ -1,4 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Decisions for version 1.2.2
+
+## release-decision
+
+On 2026-12-28 the owner ordered SmartSPOT 1.2.2 built and published from
+`v1.2.2`. A missing boot is not a halt. This file does not claim that any
+1.2.2 image has been booted.
+
+What changed since 1.2.1:
+
+- The live Links list has Remove certificate on a SvxLink link that uses a certificate. It deletes that certificate and the link reconnects to enrol again. Not tried on a reflector.
+
 # Decisions for version 1.2.1
 
 ## release-decision
