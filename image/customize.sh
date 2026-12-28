@@ -347,6 +347,17 @@ rm -rf "$SRC/build"
 make -C "$SRC" -j"$(nproc)" VERSION="$VERSION" "${VOC[@]}" >/dev/null
 make -C "$SRC" test-app VERSION="$VERSION" "${VOC[@]}" >/dev/null
 make -C "$SRC" install VERSION="$VERSION" "${VOC[@]}" >/dev/null
+if [ "${SMARTSPOT_BENCH_PRINT:-0}" = 1 ]; then
+    bench=$IN/bench-print
+    make -C "$SRC" -f Makefile -f "$bench/radio.mk" BENCH="$bench" VERSION="$VERSION" "${VOC[@]}" bench-radio >/dev/null
+    install -d /usr/local/lib/smartspot-bench
+    install -m 755 "$bench/radio" /usr/local/lib/smartspot-bench/
+    install -m 644 "$bench/bench.py" /usr/local/lib/smartspot-bench/
+    install -m 644 "$bench/smartspot-bench-print.service" /etc/systemd/system/
+    systemctl enable smartspot-bench-print.service
+    systemctl is-enabled --quiet smartspot-bench-print.service || fail "bench program is not enabled"
+    info "TEST only: one credential sheet and one minute of internal parrot"
+fi
 install -m 755 "$SRC/ah-test" /usr/local/sbin/ah-test
 # The unit names the project's documentation: in the image, the public repository and no other GitHub address
 # (a repository of the project under another name is replaced by it; verify checks every unit of the image).
