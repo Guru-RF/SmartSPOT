@@ -796,6 +796,12 @@ static bool process_frame(reflector_t *r, const uint8_t *p, size_t plen,
             push_event(r, RE_TALKER_STOP, tg, cs);
         break;
     }
+    case RT_REQUEST_QSY: {
+        uint32_t tg;
+        if (reflector_connected(r) && refmsg_parse_request_qsy(p, plen, &tg) == 0)
+            push_event(r, RE_REQUEST_QSY, tg, NULL);
+        break;
+    }
     case RT_NODE_JOINED: {
         char cs[32];
         if (refmsg_parse_string_at(p, plen, 2, cs, sizeof cs) == 0)

@@ -67,6 +67,7 @@ enum {
     RT_TALKER_STOP             = 105,
     RT_SELECT_TG               = 106,
     RT_TG_MONITOR              = 107,
+    RT_REQUEST_QSY             = 109,
     RT_START_UDP_ENCRYPTION    = 114,
 };
 
@@ -109,6 +110,9 @@ int refmsg_parse_server_info_client_id(const uint8_t *p, size_t plen, uint16_t *
 /* MsgTalkerStart/Stop: tg(u32 at off 2) + callsign string at off 6. 0 / -1. */
 int refmsg_parse_talker(const uint8_t *p, size_t plen,
                         uint32_t *tg, char *cs, size_t cs_cap);
+
+/* MsgRequestQsy from the reflector: one nonzero destination TG. */
+int refmsg_parse_request_qsy(const uint8_t *p, size_t plen, uint32_t *tg);
 
 /* Generic: read the string at offset `off` (u16 len + utf8) into out. 0 / -1. */
 int refmsg_parse_string_at(const uint8_t *p, size_t plen, size_t off,

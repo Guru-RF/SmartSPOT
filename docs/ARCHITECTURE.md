@@ -623,12 +623,13 @@ Implements **SvxLink reflector protocol v3.0** (TLS + certificate variant) per `
 `[ frame_length : u32 BE ][ payload ]`; payload `[ type : u16 BE ][ fields ]`. Reject `len <= 0 || len >= 1_000_000`.
 
 **Message type IDs** (verify the full numeric table against `ReflectorMessages.swift` before coding `refmsg.c` — a subset is verified, the rest follows the official `ReflectorMsg.h`):
-Heartbeat=1, ProtoVer=5, ProtoVerDowngrade=6, AuthChallenge=10, AuthResponse=11, AuthOk=12, Error=13, StartEncryptionRequest=14, StartEncryption=15, ClientCsrRequest=16, ClientCsr=17, ClientCert=18, CAInfo=19, CABundleRequest=20, CABundle=21, ServerInfo=100, NodeJoined=102, NodeLeft=103, TalkerStart=104, TalkerStop=105, SelectTG=106, TgMonitor=107, NodeInfo=111, StartUDPEncryption=114.
+Heartbeat=1, ProtoVer=5, ProtoVerDowngrade=6, AuthChallenge=10, AuthResponse=11, AuthOk=12, Error=13, StartEncryptionRequest=14, StartEncryption=15, ClientCsrRequest=16, ClientCsr=17, ClientCert=18, CAInfo=19, CABundleRequest=20, CABundle=21, ServerInfo=100, NodeJoined=102, NodeLeft=103, TalkerStart=104, TalkerStop=105, SelectTG=106, TgMonitor=107, RequestQsy=109, NodeInfo=111, StartUDPEncryption=114.
 
 **Key payloads:**
 - `MsgServerInfo(100)`: `reserved:u16, clientID:u16, nodeCount:u16, node[]:string, codecCount:u16, codec[]:string` — **extract `clientID`** (used in UDP IV) and the codec list (drives Opus config, §6).
 - `MsgNodeInfo(111)`: `iv_rand_len:u16 + iv_rand[6], key_len:u16 + key[16] (TX AES-128 key), json_len:u16 + json`. *(Field order iv→key→json inferred from the build path, not opened in `ReflectorMessages.swift`; confirm before coding.)* JSON = nodeLocation/sysop/qth/pos; decimal points must be `.` (never locale comma); omit `pos` if no GPS fix.
 - `MsgSelectTG(106)`: `tg:u32`. `MsgTgMonitor(107)`: `count:u16, tg[]:u32`. `MsgTalkerStart/Stop(104/105)`: `tg:u32, callsign:string`.
+- `MsgRequestQsy(109)` carries a single `tg:u32`. For auto-QSY the reflector sends the chosen destination. The engine selects it with `MsgSelectTG` and announces it without waiting for audio.
 
 ### Auth handshake (TLS 1.2 mutual, `reflector.c` + `tls.c` + `pki.c`)
 

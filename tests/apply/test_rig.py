@@ -21,7 +21,7 @@ import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import unit                                                            # noqa: E402
-from reflector import Reflector                                        # noqa: E402
+from reflector import REQUEST_QSY, Reflector                           # noqa: E402
 from unit import CONF, configure, keyed, now_ms, pid, sh, show, wait   # noqa: E402
 
 HOTSPOT = unit.HOTSPOT
@@ -1865,6 +1865,24 @@ code.00        = announce_monitor_list   # #00# speak the monitored-TG list
         self.assertEqual((self.state()["muted"], self.comes_through()), ([], 1), "it is not heard again")
         self.assertEqual((self.reflector.heard, unit.get(CONF)), (heard, text), "a code went to the network, or into the configuration")
         self.assertEqual([p.tg for p in self.reflector.peers], [91])
+
+    def test_reflector_qsy_selects_and_announces_a_silent_talkgroup(self):
+        d = unit.Dash(self.page)
+        self.addCleanup(d.s.close)
+        peer, = self.reflector.peers
+        self.assertEqual((peer.tg, d.ask("get_state")["result"]["engine"]["selected"]["target"]), (91, 91))
+        # MsgRequestQsy carries one big-endian uint32. No talker or audio follows it.
+        peer.send(REQUEST_QSY, b"\x00\x01\x02")
+        peer.send(REQUEST_QSY, b"\x00\x00\x00\x5c\x00")
+        peer.send(REQUEST_QSY, b"\x00\x00\x00\x00")
+        peer.send(REQUEST_QSY, b"\x00\x01\x02\x03")
+        peer.send(REQUEST_QSY, b"\x00\x01\x02\x03")     # already there
+        self.assertTrue(wait(lambda: peer.tg == 66051, 5), peer.tg)
+        self.assertEqual(unit.Control().selected()["target"], 66051)
+        events = [m for m in d.frames(1) if isinstance(m, dict)]
+        self.assertEqual([(m["slot"], m["target"]) for m in events if m.get("type") == "follow"], [(1, 66051)])
+        self.assertEqual([m["text"] for m in events if m.get("type") == "announce"], ["SVX Rig TG 66051"])
+        self.assertFalse(any(m.get("type") == "talker" for m in events))
 
     def test_a_button_ten_seconds_and_an_answer_that_is_longer(self):
         other = Reflector(5301, unit.KEYS)

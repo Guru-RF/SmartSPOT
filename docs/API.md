@@ -195,7 +195,7 @@ All events have `type` + `ts`. Field set per type:
 | `link` | `network, slot, label, connected` (bool) | `engine_on_net_status`, `*_CONNECTED/DISCONNECTED` |
 | `talker` | `network, slot, target?, callsign, name, dmr_id?, alias?, update?, active` (bool) | whose over plays here: `in_over_tell()`, `in_over_done()`. BrandMeister: `dmr_id` is the DMR id of the station whose stream it is, `alias` the DMR Talker Alias that station sends with it, once it was received whole and valid (plain text, at most 112 bytes; a client shows it as text). `update: true`: more of who the same over is (an alias that came late): the client changes what it showed for that over, it is no new one |
 | `select` | `slot, network, target, label, locked, source` | `dispatch()` CMD_SELECT_TG / boot / `default_call` |
-| `follow` | `slot, network, target, callsign` | `engine_on_net_talker` auto-QSY (`following active …`) |
+| `follow` | `slot, network, target, callsign` | A monitored talker became active or the hotspot accepted a reflector QSY request. |
 | `revert` | `slot, network, target` | idle revert (`net_revert`) |
 | `tx` | `state` (`idle\|rx\|tx\|announce\|parrot\|test`), `cos_open`, `rx_link` | engine state-machine + `engine_on_cos` |
 | `over` | `dir` (`in`/`out`), `slot, network, target?, seconds` | `"… in %.1f s"` / `"… out %.1f s"`; `out` only when something of that over went to the link |
@@ -633,8 +633,8 @@ defensively around them (open work is in [`TODO.md`](../TODO.md)):
   but no backend calls it: a private DMR call to this unit is accepted by the
   BrandMeister worker and can play as an ordinary over, without ringing
   (BrandMeister private inbound, [`TODO.md`](../TODO.md)).
-- **`follow.active`** in the snapshot is live (true while on a lingering / auto-revert
-  selection); the `follow` event fires on each auto-QSY.
+- **`follow.active`** is true while the selection has an idle timeout. A reflector
+  QSY can produce a `follow` event before anyone speaks on the new talkgroup.
 - **Talker `callsign`** is what each backend's producer supplies, and the identities
   differ: BrandMeister (the received DMR **source** id → callsign via the radioid.net
   `user.csv`, downloaded in the background — empty until it lands, and on the card
