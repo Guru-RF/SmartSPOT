@@ -112,7 +112,7 @@ const PLACES = [{ name: 'Fictiedorp, Noordzee, Nergensland', place: 'Fictiedorp'
 const CREDIT = 'Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright';
 const OSM = 'nominatim.openstreetmap.org', OWN = 'geocoder.example.net:8443';
 
-function browser({ lookup, by, session = 204, slots = [], pathname = '/dashboard/' } = {}) {
+function browser({ lookup, by, session = 204, networks = {}, slots = [], pathname = '/dashboard/' } = {}) {
   const B = { now: 5000, timers: [], asked: [], reloads: 0, lookup, by: by === undefined ? (lookup ? 'conf' : '') : by, dialog: false, opened: [], confirm: true, prompts: 0,
               answer: () => [200, { ok: true, results: PLACES, credit: CREDIT }] };
   B.switched = (q) => { const d = JSON.parse(q.form.data); B.lookup = d.on ? OSM : null; B.by = d.on ? 'page' : ''; return [200, { ok: true, changed: true, lookup: B.lookup, lookup_by: B.by, apply: null }]; };
@@ -133,7 +133,7 @@ function browser({ lookup, by, session = 204, slots = [], pathname = '/dashboard
     if (o.body) for (const p of o.body.split('&')) { const i = p.indexOf('='); q.form[p.slice(0, i)] = decodeURIComponent(p.slice(i + 1)); }
     B.asked.push(q);
     const a = q.url === '/dashboard/session' ? [session, ''] : q.url === '/dashboard/lookup' ? B.answer(q) :
-      q.url === '/dashboard/links' && q.method === 'GET' ? [200, { ok: true, token: 'the-token', config: { node: NODE(), networks: {}, slots }, apply: null, lookup: B.lookup, lookup_by: B.by }] :
+      q.url === '/dashboard/links' && q.method === 'GET' ? [200, { ok: true, token: 'the-token', config: { node: NODE(), networks, slots }, apply: null, lookup: B.lookup, lookup_by: B.by }] :
       q.url === '/dashboard/links' && q.form.op === 'lookup' ? B.switched(q) :
       q.url === '/dashboard/links' && B.refuse ? [400, { ok: false, error: 'refused' }] :
       q.url === '/dashboard/links' ? [200, { ok: true, saved: JSON.parse(q.form.data).sets.length, apply: null }] : [404, ''];
@@ -336,6 +336,24 @@ test('off in the unit\'s setup.conf: typed in by hand, and nothing is offered', 
   eq(B.words('.geo-where'), 'The address lookup is switched off in this unit’s setup.conf: type the position in by hand.', 'what is said');
   eq([B.in('.geo-addr').disabled, B.in('.geo-offer').hidden, B.in('.geo-off').hidden, B.shown('a').length], [true, true, true, 0], 'nothing offered');
   ok(!/openstreetmap/i.test(B.seen()), B.seen());
+});
+test('BrandMeister Radio ID takes seven digits without an SSID', async () => {
+  const B = await there(null, { networks: { brandmeister: { kind: 'brandmeister', enabled: true, radio_id: 2060000, node: 206000001 } } });
+  const id = B.el('netForms').querySelector('[data-sec="brandmeister"][data-key="radio_id"]');
+  const save = id.closest('.linkcard').querySelector('.card-save');
+  const hint = id.closest('label').querySelector('.cfg-hint').textContent;
+  ok(/7-digit repeater ID/.test(hint) && /without an SSID/.test(hint) && /not a terminal connection/.test(hint), hint);
+  for (const value of ['2060001-01', '206000101', '20600A1', '206001']) {
+    id.value = value;
+    await B.click(save);
+    eq([B.saves().length, B.el('linksBanner').textContent, id.value], [0, hint, value], 'refused ' + value);
+  }
+  id.value = '2060001-01';
+  await B.click(B.page('control'));
+  eq([B.saves().length, B.el('page-links').hidden], [0, false], 'save before leaving also refuses the SSID');
+  id.value = '2060001';
+  await B.click(save);
+  eq(B.saves().map(q => JSON.parse(q.form.data).sets), [[{ section: 'brandmeister', key: 'radio_id', value: '2060001' }]], 'seven digits sent as typed');
 });
 test('Links asks once for cards and slots together, waits for success, and warns on reload', async () => {
   const B = await there(null, { slots: [{ slot: 1, target: 'svxlink', priority: 0 }] });
