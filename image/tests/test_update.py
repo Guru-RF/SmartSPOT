@@ -341,6 +341,8 @@ class Builder(OnAUnit):
     def test_what_no_update_can_bring(self):
         out = tmpdir(self)
         for more, words in (({"/etc/smartspotd/smartspotd.conf": b"x"}, "/etc/smartspotd/smartspotd.conf"), ({"/usr/local/bin/x": b"x"}, "bin/x"), ({"/usr/bin/x": b"x"}, "/usr/bin/x"),
+                            ({"/usr/local/share/smartspotd/other": b"x"}, "cannot be part of an update"),
+                            ({"/usr/local/lib/smartspotd/other.so": b"x"}, "cannot be part of an update"),
                             ({"/usr/local/lib/systemd/system/smartspotd.service": b"x"}, "cannot be part of an update"), ({"/usr/local/share/smartspotd/web/a b.js": b"x"}, "a b.js")):
             with self.assertRaises(Refused) as r:
                 update_blob.make(self.top(self.installed(**more)), NEW, out)
@@ -351,6 +353,29 @@ class Builder(OnAUnit):
         top = self.top(self.installed())
         os.symlink("/etc/passwd", top + "/usr/local/share/smartspotd/web/x.js")
         self.refused("cannot be part of an update", update_blob.make, top, NEW, out)
+
+    def test_release_requires_both_files_for_this_version_and_the_arm64_plugin(self):
+        out = tmpdir(self)
+        arm = b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\x00" + NEW.encode("ascii") + b"\x00"
+        files = self.installed(**{blob.place(blob.PROGRAM): arm})
+        update_blob.make(self.top(files), NEW, out)
+        self.refused("vocoder plugin", update_blob.check_release, out, NEW)
+        files[blob.place(PLUGIN)] = arm
+        path = update_blob.make(self.top(files), NEW, out)
+        self.assertEqual(update_blob.check_release(out, NEW), path)
+        sums_before = sums(path)
+        with open(path + ".sha256", "wb") as f:
+            f.write(sums_before.replace(NEW.encode("ascii"), b"1.2.1"))
+        self.refused("Expected", update_blob.check_release, out, NEW)
+        update_blob.make(self.top(files), NEW, out)
+        with open(path, "ab") as f:
+            f.write(b"x")
+        self.refused("damaged", update_blob.check_release, out, NEW)
+        for missing in (path, path + ".sha256"):
+            os.rename(missing, missing + ".missing")
+            with self.assertRaises(FileNotFoundError):
+                update_blob.check_release(out, NEW)
+            os.rename(missing + ".missing", missing)
 
     def test_a_version_that_no_unit_could_compare_or_that_the_program_is_not(self):
         out = tmpdir(self)
@@ -1559,8 +1584,17 @@ class Page(unittest.TestCase):
         self.assertIn("$(DESTDIR)$(PREFIX)/" + blob.PROGRAM, make)
         self.assertIn("$(DESTDIR)$(PREFIX)/share/smartspotd/web/", make)
         self.assertEqual(dash.WEB_ROOT, os.path.dirname(blob.PREFIX + "/" + blob.INDEX))
-        for path in ("release.yml",):
-            self.assertNotIn("update", self.read(".github/workflows/" + path).lower().replace("apt-get update", ""), "a release attaches it")
+
+    def test_release_requires_the_update_from_the_images_run(self):
+        images = self.read(".github/workflows/images.yml")
+        self.assertIn("program-tests release-update", images)
+        self.assertIn("name: update-${{ env.VERSION }}-arm64", images)
+        release = self.read(".github/workflows/release.yml").split("  publish:")[1].split("gh release create")[0]
+        download = release.split("name: update-${{ inputs.version }}-arm64")[1].split("- name:")[0]
+        self.assertIn("run-id: ${{ inputs.run_id }}", download)
+        self.assertIn("digest-mismatch: error", download)
+        self.assertIn("tools/update_blob.py --check-release", release)
+        self.assertIn('cp "$update/$name" "$update/$name.sha256" "$SMARTSPOT_SCRATCH/assets/"', release)
 
 
 def load_tests(loader, _tests, _pattern):

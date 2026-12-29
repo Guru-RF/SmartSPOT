@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SmartSPOT: publish the five images of a version as a GitHub Release. Only when started by hand, and only when
+# SmartSPOT: publish the five images and the arm64 update of a version as a GitHub Release. Only when started by hand, and only when
 # every gate of image/release/gates.conf is cleared: the first job asks image/release/gates and stops there, with
 # every open gate named, before anything is fetched. No image is built here: the images are the ones a release run
 # of images.yml built on the tag, uploaded and checked; they are fetched from that run, checked again from their
@@ -21,7 +21,7 @@ on:
         required: true
         type: string
       run_id:
-        description: The run of images.yml (release, on the tag of that version) whose five images are published
+        description: The run of images.yml (release, on the tag of that version) whose images and update are published
         required: true
         type: string
 
@@ -177,6 +177,21 @@ jobs:
         run: image/release/gates --for release
       - name: The runner (room on its disk)
         run: image/release/runner-setup
+      - name: Require the arm64 update from the same run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-${{ inputs.version }}-arm64
+          path: ${{ env.SMARTSPOT_SCRATCH }}/update
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+      - name: Verify the update and stage only the two expected files
+        run: |
+          update=$SMARTSPOT_SCRATCH/update
+          name=smartspot-$VERSION-update-arm64.tar.xz
+          mkdir "$SMARTSPOT_SCRATCH/assets"
+          cp "$update/$name" "$update/$name.sha256" "$SMARTSPOT_SCRATCH/assets/"
+          python3 -I -B tools/update_blob.py --check-release --version "$VERSION" --out "$SMARTSPOT_SCRATCH/assets"
       - name: What the five checks saw
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -199,14 +214,11 @@ jobs:
           mapfile -t targets < <(awk '!/^#/ && NF >= 8 { print $1 }' image/targets.conf)
           [ "${targets[*]}" = "pi4-ti pi5-ti pi4-wm8960 pi5-wm8960 zero2w-wm8960" ]
           [ "$(find "$got" -mindepth 1 -maxdepth 1 | wc -l)" = 5 ]
-          mkdir "$SMARTSPOT_SCRATCH/assets"
-          cat >"$SMARTSPOT_SCRATCH/notes.md" <<'NOTES'
-          SmartSPOT 1.1.0: five SD card images. Which one to take, and how to check and write it: docs/GUIDE.md.
+          echo "SmartSPOT $VERSION" >"$SMARTSPOT_SCRATCH/notes.md"
+          cat >>"$SMARTSPOT_SCRATCH/notes.md" <<'NOTES'
 
-          What changed since 1.0.0:
-
-          - Raspberry Pi Zero 2 W, WM8960 board: smartspot-1.1.0-zero2w-wm8960-ambe.img.xz. The Pi 4 and Pi 5 images are the other four.
-          - The hotspot sends the sub-audio data frame under the voice unless the config sets [subaudio] enable = false. Version 1.0.0 left that off. The frame is unchanged. PortaRF decoded a frame sent on the air on 2026-12-25.
+          On a running SmartSPOT with the Update tab, use Check for an update, Download and Apply, then restart. See docs/UPDATE.md.
+          For a new SD card, see docs/GUIDE.md for which of the five images to take and how to check and write it.
 
           Each image has the software vocoder plugin (image/VOCODER-NOTICE.md) and speaks its announcements with pico2wave (en-US; Debian non-free). The complete corresponding source of an image is its `.bundle` (the `.partNN-of-MM.tar` files, listed in `.bundle.SHA256SUMS`); image/IMAGE-NOTICE.md.
 

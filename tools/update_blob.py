@@ -4,9 +4,11 @@
 docs/UPDATE.md says what is in them; image/setup/smartspot_setup/blob.py is what the unit goes by, and what this goes by as well.
 
     update_blob.py --version 1.2.0 --root DIR --out DIR
+    update_blob.py --version 1.2.0 --check-release --out DIR
 
 --root  what `make install DESTDIR=DIR` has put there
 --out   where the two files go: smartspot-<version>-update-<arch>.tar.xz and the same name with .sha256 behind it
+--check-release   verify the existing arm64 pair in --out, including the required vocoder plugin
 
 They are made for the machine the program was built for (its ELF header says which). What is written is read once more the way a unit reads it, and only
 then does it get its name. The same files give the same archive.
@@ -25,6 +27,7 @@ from smartspot_setup import blob                        # noqa: E402  pylint: di
 from smartspot_setup.validate import Refused            # noqa: E402  pylint: disable=wrong-import-position
 
 MACHINES = {183: "aarch64", 62: "x86_64"}               # e_machine
+PLUGIN = "lib/smartspotd/smartspot-vocoder-mbelib-neo.so"
 LEFT_OUT = ("/etc/smartspotd/smartspotd.conf.example",)     # `make install` puts it there; no update touches /etc/smartspotd
 STAMP = 315532800                                       # 1980-01-01, unless SOURCE_DATE_EPOCH says another time
 
@@ -54,6 +57,34 @@ def installed(root):
     return files
 
 
+def check_files(files, version):
+    """Keep the build narrower than the directories owned by smartspotd on the unit."""
+    arch = arch_of(files[blob.PROGRAM], blob.PROGRAM)
+    for name, data in files.items():
+        if name not in (blob.PROGRAM, PLUGIN, blob.UNIT) and not name.startswith("share/smartspotd/web/"):
+            raise Refused("%s cannot be part of an update." % name)
+        if name.endswith(".so") and arch_of(data, name) != arch:
+            raise Refused("%s is for another machine than the program." % name)
+    if version.encode("ascii") + b"\0" not in files[blob.PROGRAM]:
+        raise Refused("The program was built as another version than %s. Build it anew: make clean, and then this with the same VERSION." % version)
+    return arch
+
+
+def check_release(out, version):
+    """Check both files from the images run before publishing either."""
+    name = blob.name_of(version, "arm64")
+    archive = os.path.join(out, name)
+    with open(archive + ".sha256", "rb") as f:
+        want = blob.read(f.read(blob.MAX_LIST + 1))
+    if want.archive != name:
+        raise Refused("Expected %s, got %s." % (name, want.archive))
+    files = {}
+    blob.look(archive, want, files.__setitem__)
+    if check_files(files, version) != "arm64" or PLUGIN not in files:
+        raise Refused("A release needs an arm64 program and its vocoder plugin.")
+    return archive
+
+
 def make(root, version, out):
     """The two files, in out. Returns the path of the archive."""
     if blob.order(version) is None or not blob.WORD.fullmatch(version):
@@ -62,12 +93,7 @@ def make(root, version, out):
     for name in blob.MUST:
         if name not in files:
             raise Refused("%s is not in %s. Was it installed there with PREFIX=%s?" % (name, root, blob.PREFIX))
-    arch = arch_of(files[blob.PROGRAM], blob.PROGRAM)
-    for name, data in files.items():
-        if name.endswith(".so") and arch_of(data, name) != arch:
-            raise Refused("%s is for another machine than the program." % name)
-    if version.encode("ascii") + b"\0" not in files[blob.PROGRAM]:
-        raise Refused("The program was built as another version than %s. Build it anew: make clean, and then this with the same VERSION." % version)
+    arch = check_files(files, version)
     version = blob.plain(version)
 
     archive = os.path.join(out, blob.name_of(version, arch))
@@ -92,11 +118,14 @@ def make(root, version, out):
 
 def main():
     p = argparse.ArgumentParser(description="the software update of a unit: docs/UPDATE.md")
-    for name in ("version", "root", "out"):
+    for name in ("version", "out"):
         p.add_argument("--" + name, required=True)
+    mode = p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--root")
+    mode.add_argument("--check-release", action="store_true")
     a = p.parse_args()
     try:
-        archive = make(a.root, a.version, a.out)
+        archive = check_release(a.out, a.version) if a.check_release else make(a.root, a.version, a.out)
     except (Refused, OSError) as e:
         sys.stderr.write("update-blob: %s\n" % e)
         return 1

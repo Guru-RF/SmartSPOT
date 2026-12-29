@@ -8,6 +8,7 @@
 # with podman and curl.
 #
 #   .github/scripts/program-tests mbelib-neo|none
+#   .github/scripts/program-tests release-update OUT   (build and test just the arm64 update, with the plugin)
 #
 # mbelib-neo: the default build (make), and make test with the plugin's two trees, which runs the real codec's tests
 # too. none: make VOCODER_BACKEND=none (the build without it), and make test without the trees; make test is never
@@ -20,13 +21,20 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 src=$(cd "$here/../.." && pwd)
 vocoder=${1:-}
+release=()
 case $vocoder in
 mbelib-neo | none) ;;
+release-update)
+    vocoder=mbelib-neo
+    mkdir "${2:?give a new directory for the two files}"
+    release=(--arch arm64 -v "$(realpath "$2"):/out" -e RELEASE_UPDATE=1)
+    ;;
 *) sed -n '4,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 # shellcheck source=../../image/pins.conf
 . "$src/image/pins.conf"
 case $(uname -m) in aarch64 | arm64) base=$PIN_BUILDER_BASE_ARM64 ;; *) base=$PIN_BUILDER_BASE_AMD64 ;; esac
+if [ "${#release[@]}" -gt 0 ]; then base=$PIN_BUILDER_BASE_ARM64; fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/vocoder"
@@ -42,15 +50,15 @@ if [ "$vocoder" = mbelib-neo ]; then
 fi
 # shellcheck disable=SC2016  # the script below is expanded in the container
 podman run --rm --security-opt label=disable -v "$src:/src:ro" -v "$work/vocoder:/vocoder:ro" -e VOCODER="$vocoder" \
-    "$base" bash -euo pipefail -c '
+    "${release[@]}" "$base" bash -euo pipefail -c '
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends build-essential pkg-config libasound2-dev libopus-dev libgpiod-dev \
-    libssl-dev libgsm1-dev nodejs python3 >/dev/null
+    libssl-dev libgsm1-dev nodejs python3 xz-utils >/dev/null
 echo "program-tests: $(. /etc/os-release && echo "$PRETTY_NAME"), gcc $(gcc -dumpversion), libgpiod $(pkg-config --modversion libgpiod), node $(node --version)"
 useradd -m builder
 mkdir /home/builder/src
-tar -C /src --exclude=./.git --exclude=./image/work --exclude=./image/out -cf - . | tar -C /home/builder/src -xf -
+tar -C /src --exclude=./.git --exclude=./image/work --exclude=./image/out --exclude=./image/bench-print -cf - . | tar -C /home/builder/src -xf -
 cp -a /vocoder /home/builder/vocoder
 chown -R builder: /home/builder
 cd /home/builder/src
@@ -62,6 +70,15 @@ else
     build=(VOCODER_BACKEND=none)
 fi
 as() { runuser -u builder -- env HOME=/home/builder "$@"; }
+if [ "${RELEASE_UPDATE:-}" = 1 ]; then
+    version=$(cat image/release/VERSION)
+    archive=build/update/smartspot-$version-update-arm64.tar.xz
+    as make -j"$(nproc)" update-blob VERSION="$version" "${build[@]}"
+    as python3 -I -B tests/update/update_test.py "$archive"
+    as python3 -I -B tools/update_blob.py --check-release --version "$version" --out build/update
+    cp "$archive" "$archive.sha256" /out/
+    exit 0
+fi
 echo "== make ${build[*]}"
 as make -j"$(nproc)" "${build[@]}"
 echo "== make test ${trees[*]}"
