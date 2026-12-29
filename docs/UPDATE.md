@@ -143,6 +143,7 @@ the prefix `/usr/local`:
 | `lib/systemd/system/smartspotd.service` | `/etc/systemd/system/smartspotd.service` | the unit file |
 | `sbin/smartspotd` | `/usr/local/sbin/smartspotd` | the program, with its version in it |
 | `share/smartspotd/web/*.css`, `*.html`, `*.js` | `/usr/local/share/smartspotd/web/…` | the dashboard |
+| `share/smartspotd/web/app/*` | `/usr/local/share/smartspotd/web/app/…` | the remote page, scripts, stylesheet, icons and manifest |
 
 The unit file is the one file that does not go under the prefix, because `make
 install` and the image have it in `/etc`. The archive does not say so: it has the file
@@ -208,8 +209,10 @@ trees, or `VOCODER_BACKEND=none`).
       PKG_CONFIG="env PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig pkg-config"
   ```
 
-Nothing is uploaded, and no workflow makes these files. They have the names a release
-would need to have them attached as they are. The archive holds no licence texts and
+The make target leaves both files on disk. For a release, `images.yml` builds and
+tests one arm64 update with the pinned vocoder for all five images. `release.yml`
+checks both files from that run before publishing them beside the images and
+source bundles. A missing file stops publication. The archive holds no licence texts and
 no source. What has to go with it when it is handed out with the vocoder plugin in it
 is in [VOCODER.md §5](VOCODER.md#5-licences-notices-and-patents).
 
@@ -254,6 +257,6 @@ the version or the list that they showed. One lock covers both kinds of update.
 - A file that a newer version no longer has stays on the unit.
 - Between Apply and the restart the old program runs with the new dashboard files.
 - A system update leaves the kernel as it is, for the reason above.
-- This was tested on units that are directories, and on units in containers with a real
-  systemd, `apt-get` and `dpkg`; the releases and the packages there were made up. It
-  has not been tried on a Raspberry Pi yet, nor with a real release.
+- Tests use directories and containers. The 1.2.0 and 1.2.1 updaters also downloaded,
+  checked and applied the published 1.2.2 update on simulated arm64 units.
+  These tests do not cover a physical Raspberry Pi.

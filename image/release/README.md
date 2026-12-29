@@ -113,7 +113,11 @@ write, and only the release.
      artifact`. The report (manifest, package list, inventory, the logs, the
      bundle's `check.txt` and JSON files) is always uploaded; the image and its
      bundle only when `eligible` says yes;
-  3. **check**, on another runner: every image that was uploaded, downloaded
+  3. **update** runs once per release on arm64 after the probe and the
+     artifact gates. It builds `make update-blob` for the tagged version on
+     Debian 13 with the pinned vocoder, tests the archive on a simulated unit
+     and uploads it and its list of sums together as `update-<version>-arm64`.
+  4. **check**, on another runner: every image that was uploaded, downloaded
      and checked again from its files alone (`check-upload`: digests, the
      bundle complete and of this manifest, `verify-built`, `eligible`).
   The artifacts of a run are kept 14 days. Making a GitHub release of them is
@@ -129,9 +133,12 @@ write, and only the release.
      holds;
   2. **check**, one job for each of the five images: the image and its bundle
      as that run uploaded them, `check-upload`, and `eligible --for release`;
-  3. **publish**, the only job that may write: the gates once more, the five
-     artifacts again (they have to be the files the checks saw, by their
-     digests), and a GitHub Release `v1.2.2` of each image's `.img.xz`,
+  3. **publish**, the only job that may write, checks the gates once more.
+     It requires the arm64 update from that same run and verifies both files
+     with `tools/update_blob.py --check-release` before publishing. A missing
+     archive or list of sums stops publication. It fetches the five image
+     artifacts again and compares their digests with those from the checks.
+     The GitHub Release includes the update pair and each image's `.img.xz`,
      `.img.xz.sha256`, manifest, package list, inventory and the volumes of
      its bundle with their `SHA256SUMS`. A release that is already there is
      left alone.

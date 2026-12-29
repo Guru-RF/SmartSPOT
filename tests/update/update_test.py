@@ -245,6 +245,9 @@ class Update(unittest.TestCase):
         self.assertEqual(os.path.basename(path), "smartspot-%s-update-%s.tar.xz" % (want.version, blob.arch_here()))
         web = {n for n in os.listdir(TREE + "/web") if n.endswith((".html", ".js", ".css"))}
         self.assertLessEqual({"index.html", "app.js", "style.css", "update.js", "update.css"}, web)
+        app = {n for n in os.listdir(TREE + "/web/app") if n.endswith((".html", ".js", ".css", ".png", ".svg", ".webmanifest"))}
+        self.assertLessEqual({"index.html", "app.js", "style.css", "manifest.webmanifest", "sw.js"}, app)
+        web.update("app/" + n for n in app)
         plugin = {"lib/smartspotd/smartspot-vocoder-mbelib-neo.so"} & set(files) if GIVEN else set()      # (only when the program was built with it)
         self.assertEqual(set(files), {"sbin/smartspotd", "lib/systemd/system/smartspotd.service"} | {"share/smartspotd/web/" + n for n in web} | plugin)
         for name, source in [("lib/systemd/system/smartspotd.service", "systemd/smartspotd.service")] + [("share/smartspotd/web/" + n, "web/" + n) for n in web]:

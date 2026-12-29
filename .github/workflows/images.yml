@@ -56,6 +56,38 @@ jobs:
           if [ "$SMARTSPOT_RELEASE" = 1 ]; then image/release/plan-all --release; else image/release/plan-all; fi |
             tee -a "$GITHUB_STEP_SUMMARY"
 
+  update:
+    name: The arm64 software update
+    if: inputs.release
+    needs: probe
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Check out, keeping no credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the release tag and the artifact gates
+        run: |
+          version=$(cat image/release/VERSION)
+          [ "$GITHUB_REF" = "refs/tags/v$version" ]
+          image/release/gates --for artifact
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+      - name: Rootless podman
+        run: image/release/runner-setup --tools
+      - name: Build and test make update-blob with the pinned vocoder on Debian arm64
+        run: .github/scripts/program-tests release-update "$RUNNER_TEMP/update"
+      - name: Upload the checked update and its list of sums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-${{ env.VERSION }}-arm64
+          path: |
+            ${{ runner.temp }}/update/smartspot-${{ env.VERSION }}-update-arm64.tar.xz
+            ${{ runner.temp }}/update/smartspot-${{ env.VERSION }}-update-arm64.tar.xz.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
   build:
     name: ${{ matrix.target }} ambe
     needs: probe
