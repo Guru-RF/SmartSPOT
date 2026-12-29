@@ -136,6 +136,7 @@ void config_defaults(config_t *cfg)
     cfg->ctcss.announce_follow = false;
     cfg->ctcss.announce_tone   = CTCSS_TONE_RADIO;
     cfg->ctcss.level_db        = -16.0f;
+    cfg->ctcss.announce_level_db = -24.0f;
     /* [subaudio]: send a data frame under the voice by default */
     cfg->subaudio.enable       = true;
     cfg->subaudio.level_db     = -30.0f;
@@ -792,12 +793,13 @@ static int apply_kv(config_t *cfg, const char *section, char *key, char *val, in
             if (!own && t < 0) goto badtone;
             cfg->ctcss.announce_tone = t;
         }
-        else if (!strcmp(key, "level_db")) {
+        else if (!strcmp(key, "level_db") || !strcmp(key, "announce_level_db")) {
             float db;
-            if (parse_float(val, &db) || db < -40.0f || db > -6.0f) {
-                log_error("config:%d: [ctcss] level_db is a number from -40 to -6", lineno); return -1;
+            if (parse_float(val, &db) || !(db >= -40.0f && db <= -6.0f)) {
+                log_error("config:%d: [ctcss] %s is a number from -40 to -6", lineno, key); return -1;
             }
-            cfg->ctcss.level_db = db;
+            if (!strcmp(key, "level_db")) cfg->ctcss.level_db = db;
+            else cfg->ctcss.announce_level_db = db;
         }
         else if (!strncmp(key, "tone.", 5)) {
             /* by its frequency, never by a number of the table: "tone.12" is no tone */

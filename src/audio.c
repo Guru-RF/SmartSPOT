@@ -54,6 +54,18 @@ typedef struct {
 } station_t;
 #define STATION_WORDS ((sizeof(station_t) + 7) / 8)
 
+/* Publish the tone and its level together, even when both use the same frequency. */
+typedef struct {
+    uint8_t tone;
+    bool    announce;
+} ct_tx_t;
+
+typedef struct {
+    ctcss_enc_t enc;
+    txceil_t    ceil, sa_ceil;  /* room for this tone alone or with a data frame */
+    double      sa_amp;
+} ct_mix_t;
+
 struct audio {
     audio_config_t  cfg;
     int             n_radios;
@@ -222,8 +234,8 @@ struct audio {
     /* Sub-audible tones in software (ctcss.h), and the voice while the module passes the audio flat for them
      * (emphasis.h). What is wanted is the main thread's, the rest the audio thread's. */
     ctcss_det_t    *ct_det[CFG_MAX_RADIOS];
-    ctcss_enc_t     ct_enc[CFG_MAX_RADIOS];
-    txceil_t        ct_ceil[CFG_MAX_RADIOS];  /* speech ceiling with room for the tone */
+    ct_mix_t        ct_mix[CFG_MAX_RADIOS][2];  /* traffic, standalone announcements */
+    bool            ct_announce[CFG_MAX_RADIOS];
     emph_rx_t       voice_rx[CFG_MAX_RADIOS], voice_pre[CFG_MAX_RADIOS];  /* what is received, and what is kept from before an over */
     emph_tx_t       voice_tx[CFG_MAX_RADIOS];
     bool            voice_rx_is[CFG_MAX_RADIOS], voice_tx_is[CFG_MAX_RADIOS];  /* it ran on the last block */
@@ -237,7 +249,7 @@ struct audio {
     subaudio_enc_t  sa_enc[CFG_MAX_RADIOS];
     subaudio_clear_t sa_clear[CFG_MAX_RADIOS];
     bool            sa_clear_is[CFG_MAX_RADIOS];    /* it ran on the last block */
-    txceil_t        sa_ceil[CFG_MAX_RADIOS], sa_ct_ceil[CFG_MAX_RADIOS];  /* speech ceiling with room for the data; and the tone */
+    txceil_t        sa_ceil[CFG_MAX_RADIOS];  /* speech ceiling with room for data alone */
     _Atomic unsigned sa_seq[CFG_MAX_RADIOS];
     _Atomic uint64_t sa_word[CFG_MAX_RADIOS][3];
     _Atomic bool    sa_have[CFG_MAX_RADIOS];
@@ -252,7 +264,7 @@ struct audio {
     _Atomic unsigned st_seq[CFG_MAX_RADIOS];
     _Atomic uint64_t st_word[CFG_MAX_RADIOS][STATION_WORDS];
     _Atomic uint64_t ct_heard[CFG_MAX_RADIOS]; /* COS opening in the high word, confirmed tone in the low */
-    _Atomic int     ct_tone[CFG_MAX_RADIOS];
+    _Atomic ct_tx_t ct_tx[CFG_MAX_RADIOS];
     _Atomic bool    ct_flat[CFG_MAX_RADIOS];   /* the module passes the audio flat */
 
     int             rx_eventfd;
@@ -325,13 +337,11 @@ audio_t *audio_new(const audio_config_t *acfg, const audio_layout_t *layout)
         rxnorm_init(&a->norm[r], acfg->sample_rate, acfg->normalize_target_db, acfg->normalize_max_gain_db);
         atomic_init(&a->ct_want[r], 0);
         atomic_init(&a->ct_heard[r], 0);
-        atomic_init(&a->ct_tone[r], 0);
+        atomic_init(&a->ct_tx[r], (ct_tx_t){0});
         atomic_init(&a->ct_flat[r], false);
         emph_rx_init(&a->voice_rx[r], acfg->sample_rate);
         emph_rx_init(&a->voice_pre[r], acfg->sample_rate);
         emph_tx_init(&a->voice_tx[r], acfg->sample_rate);
-        ctcss_enc_init(&a->ct_enc[r], acfg->sample_rate, layout->ctcss_level_db < 0.0f ? layout->ctcss_level_db : -16.0f);
-        a->ct_ceil[r] = txceil_reserve(&a->ceil, &a->ct_enc[r].amp);
         atomic_init(&a->sa_seq[r], 0);
         atomic_init(&a->sa_have[r], false);
         for (int w = 0; w < 3; w++)
@@ -342,14 +352,26 @@ audio_t *audio_new(const audio_config_t *acfg, const audio_layout_t *layout)
             if (!a->sa_on[r]) {
                 log_warn("audio: no data frame can be made under the voice at %d Hz", acfg->sample_rate);
             } else {
-                /* Room for the data beside the tone, and for the data alone. Where the ceiling leaves less than it
-                 * asks for, the data is made as much quieter. */
-                double both = a->ct_enc[r].amp + a->sa_enc[r].peak, alone = a->sa_enc[r].peak;
-                a->sa_ct_ceil[r] = txceil_reserve(&a->ceil, &both);
+                double alone = a->sa_enc[r].peak;
                 a->sa_ceil[r] = txceil_reserve(&a->ceil, &alone);
-                both -= a->ct_enc[r].amp;
-                subaudio_enc_peak(&a->sa_enc[r], both < alone ? both : alone);
                 subaudio_clear_init(&a->sa_clear[r], acfg->sample_rate);
+            }
+        }
+        const float levels[] = {
+            layout->ctcss_level_db < 0.0f ? layout->ctcss_level_db : -16.0f,
+            layout->ctcss_announce_level_db < 0.0f ? layout->ctcss_announce_level_db : -24.0f,
+        };
+        for (int i = 0; i < 2; i++) {
+            ct_mix_t *mix = &a->ct_mix[r][i];
+            ctcss_enc_init(&mix->enc, acfg->sample_rate, levels[i]);
+            mix->ceil = txceil_reserve(&a->ceil, &mix->enc.amp);
+            if (a->sa_on[r]) {
+                /* Budget each mix independently so an announcement cannot reduce the data level on traffic. */
+                subaudio_enc_t data = a->sa_enc[r];
+                double both = mix->enc.amp + data.peak;
+                mix->sa_ceil = txceil_reserve(&a->ceil, &both);
+                subaudio_enc_peak(&data, both - mix->enc.amp);
+                mix->sa_amp = data.amp;
             }
         }
         atomic_init(&a->st_seq[r], 0);
@@ -1145,7 +1167,7 @@ static void build_playback(audio_t *a, int frames)
         }
         a->tx_was_on[r] = tx_now;
         if (!tx_now) {
-            ctcss_enc_off(&a->ct_enc[r]);
+            ctcss_enc_off(&a->ct_mix[r][a->ct_announce[r]].enc);
             if (a->sa_on[r])
                 subaudio_enc_off(&a->sa_enc[r]);
             a->sa_clear_is[r] = false;
@@ -1244,14 +1266,20 @@ static void build_playback(audio_t *a, int frames)
         flat = !plain && atomic_load(&a->ct_flat[r]);
         /* Limiting the sum would turn the tone down on every loud syllable. Reserve
          * its peak (also during fade-out), limit speech alone, then mix it last. */
-        int tone = plain ? 0 : atomic_load(&a->ct_tone[r]);
-        ctcss_enc_t *enc = &a->ct_enc[r];
-        const txceil_t *top = tone || enc->tone ? &a->ct_ceil[r] : &a->ceil;
+        ct_tx_t tx = plain ? (ct_tx_t){0} : atomic_load(&a->ct_tx[r]);
+        if (tx.tone && tx.announce != a->ct_announce[r]) {
+            ctcss_enc_off(&a->ct_mix[r][a->ct_announce[r]].enc);
+            a->ct_announce[r] = tx.announce;
+        }
+        ct_mix_t *mix = &a->ct_mix[r][a->ct_announce[r]];
+        bool has_tone = tx.tone || mix->enc.tone;
+        const txceil_t *top = has_tone ? &mix->ceil : &a->ceil;
         /* The data frames: room for them all through the transmission, so that the voice is as loud between two
          * frames as under one, and nothing of the voice where they are, before the limiter. */
         bool data = !plain && a->sa_on[r];
         if (data) {
-            top = tone || enc->tone ? &a->sa_ct_ceil[r] : &a->sa_ceil[r];
+            top = has_tone ? &mix->sa_ceil : &a->sa_ceil[r];
+            a->sa_enc[r].amp = has_tone ? mix->sa_amp : a->ct_mix[r][0].sa_amp;
             if (!a->sa_clear_is[r])
                 subaudio_clear_init(&a->sa_clear[r], a->cfg.sample_rate);
             subaudio_clear_run(&a->sa_clear[r], a->playbuf + ch, frames, 2);
@@ -1268,7 +1296,7 @@ static void build_playback(audio_t *a, int frames)
             txceil_block(top, a->playbuf + ch, frames, 2);
         }
         a->voice_tx_is[r] = flat;
-        a->play_cut[r] += ctcss_enc_add(enc, a->playbuf + ch, frames, 2, tone);
+        a->play_cut[r] += ctcss_enc_add(&mix->enc, a->playbuf + ch, frames, 2, tx.tone);
         if (data) {
             subaudio_wire_t now;
             a->play_cut[r] += subaudio_enc_add(&a->sa_enc[r], a->playbuf + ch, frames, 2, sa_now(a, r, &now) ? &now : NULL);
@@ -1617,10 +1645,12 @@ int audio_ctcss_heard(audio_t *a, int radio_idx)
     return (atomic_load(&a->ct_want[radio_idx]) & CTCSS_BIT(t)) ? t : 0;    /* never one that is not wanted any more */
 }
 
-void audio_ctcss_tx(audio_t *a, int radio_idx, int tone)
+void audio_ctcss_tx(audio_t *a, int radio_idx, int tone, bool announce)
 {
-    if (radio_idx >= 0 && radio_idx < a->n_radios)
-        atomic_store(&a->ct_tone[radio_idx], tone > 0 && tone < CTCSS_TONES ? tone : 0);
+    if (radio_idx >= 0 && radio_idx < a->n_radios) {
+        ct_tx_t tx = { .tone = tone > 0 && tone < CTCSS_TONES ? tone : 0, .announce = announce };
+        atomic_store(&a->ct_tx[radio_idx], tx);
+    }
 }
 
 void audio_ctcss_filter(audio_t *a, int radio_idx, bool on)

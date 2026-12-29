@@ -103,7 +103,7 @@ static void split_transfers(const audio_config_t *cfg, const audio_layout_t *lay
 	audio_set_cos(a, 0, true);
 	audio_ctcss_filter(a, 0, true);
 	audio_ctcss_rx(a, 0, CTCSS_BIT(5) | CTCSS_BIT(4));
-	audio_ctcss_tx(a, 0, 5);
+	audio_ctcss_tx(a, 0, 5, false);
 	audio_set_tx(a, 0, true);
 	if (audio_start(a) != 0) { t_log_dump(); exit(2); }
 	T_WAIT(atomic_load(&card_n) >= 104, 5000);  /* the first second has been written */

@@ -265,6 +265,7 @@ void rig_start(rig_t *r, serial_worker_t *sw, sa818_t *dev)
 	l.dtmf_enabled = r->cfg.dtmf.enabled;
 #ifdef CFG_CTCSS_TONES
 	l.ctcss_level_db = r->cfg.ctcss.level_db;
+	l.ctcss_announce_level_db = r->cfg.ctcss.announce_level_db;
 #endif
 #ifdef CFG_SUBAUDIO
 	l.subaudio = r->cfg.subaudio.enable;
@@ -588,7 +589,7 @@ int rig_dac(rig_t *r, int16_t *to, int room)
 
 #ifdef CFG_CTCSS_TONES
 void rig_tone_look(rig_t *r, int *tone, float *level_db, float *snr_db) { ctcss_det_look(r->audio->ct_det[0], tone, level_db, snr_db); }
-int  rig_tx_tone(rig_t *r) { return atomic_load(&r->audio->ct_tone[0]); }
+int  rig_tx_tone(rig_t *r) { return atomic_load(&r->audio->ct_tx[0]).tone; }
 #endif
 
 void rig_capture_only(rig_t *r, const int16_t *pcm);

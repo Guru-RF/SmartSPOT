@@ -56,6 +56,7 @@ static void fresh(void) { rig_clear(); n_dac = 0; }
 /* A talker who says nothing still gives the decoder's own whisper, a few steps of 16 bits: nothing more than that. */
 #define SILENT 100
 #define FULL   (32768 * pow(10, -16 / 20.0))    /* [ctcss] level_db as it comes */
+#define ANN_PEAK (32768 * pow(10, -24 / 20.0))  /* [ctcss] announce_level_db as it comes */
 #define NEAR   300      /* what a tone 3 Hz away leaves in a measurement of three seconds */
 /* The announcer's 600 Hz is pre-emphasised while a tone is in use (emphasis.h): 750 us, 0 dB at 1 kHz, make it -4.1 dB. */
 #define PRE600 0.622
@@ -155,6 +156,7 @@ static void defaults(void)
 	T_CHECK(own.emphasis == 0 && own.highpass == 0 && own.lowpass == 0);    /* the module's, as the file has them */
 	OK("ctcss");
 	T_CHECK_MSG(strstr(reply, "\"software\":true,\"map\":true,\"announce\":true,\"announce_tone\":\"radio\",\"radio_tone\":\"off\""), "%s", reply);
+	T_CHECK_MSG(strstr(reply, "\"level_db\":-16.0,\"announce_level_db\":-24.0"), "%s", reply);
 	T_CHECK_MSG(strstr(reply, "\"links\":[{\"link\":\"svxlink\",\"name\":\"reflector.example\"},{\"link\":\"brandmeister\",\"name\":\"brandmeister\"}]"), "%s", reply);
 	T_CHECK_MSG(strstr(reply, "\"entries\":[]"), "%s", reply);
 	/* nothing is asked of an over, and nothing is added to what goes out */
@@ -184,7 +186,8 @@ static void defaults(void)
 	static const char *const wrong[] = {
 		"[ctcss]\ntone.90.0 = svxlink 5\n", "[ctcss]\ntone.8 = svxlink 5\n", "[ctcss]\ntone.88.5 = nowhere 5\n", "[ctcss]\ntone.88.5 = svxlink\n",
 		"[ctcss]\ntone.88.5 = svxlink five\n", "[ctcss]\nannounce_tone = 90.0\n", "[ctcss]\nlevel_db = 0\n", "[ctcss]\nmap = maybe\n",
-		"[ctcss]\nannounce_follow = maybe\n",
+		"[ctcss]\nannounce_follow = maybe\n", "[ctcss]\nannounce_level_db = -41\n", "[ctcss]\nannounce_level_db = -5\n",
+		"[ctcss]\nannounce_level_db = nan\n",
 	};
 	for (size_t i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
 		char p[300];
@@ -464,7 +467,7 @@ static void check_announcement(double hz)
 	const double tones[] = { 79.7, 77.0, 100.0 };
 	for (int k = 0; k < 3; k++) {
 		double peak = level(tones[k], ENG_ANNOUNCE);
-		T_CHECK_MSG(tones[k] == hz ? fabs(peak - FULL) < 80 : peak < NEAR,
+		T_CHECK_MSG(tones[k] == hz ? fabs(peak - ANN_PEAK) < 80 : peak < NEAR,
 		            "expected %.1f Hz, measured %.1f Hz at %.0f", hz, tones[k], peak);
 	}
 	printf("  Announcement on TG %u: %.1f Hz at %.0f, 600 Hz at %.0f\n",
@@ -508,6 +511,34 @@ static void follow(void)
 	stop();
 }
 
+static void tone_levels(void)
+{
+	T_CASE("the same radio tone under standalone announcements and traffic has independent peak levels");
+	static const struct { const char *settings; double announcement, traffic; } cases[] = {
+		{ "", -24, -16 },
+		{ "level_db = -24\n", -24, -24 },
+		{ "level_db = -20\n", -24, -20 },
+		{ "announce_level_db = -30\nlevel_db = -20\n", -30, -20 },
+		{ "announce_level_db = -40\n", -40, -16 },
+		{ "announce_level_db = -6\n", -6, -16 },
+	};
+	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+		char conf[160];
+		snprintf(conf, sizeof conf, "[radio.main]\nctcss_tx = 77.0\n[ctcss]\n%s", cases[i].settings);
+		start(conf);
+		clip(0);
+		quiet(3000);
+		double ann = 20 * log10(level(77.0, ENG_ANNOUNCE) / 32768);
+		fresh();
+		talks(SVX, 8, 2000);
+		double traffic = 20 * log10(level(77.0, ENG_TX) / 32768);
+		T_CHECK_MSG(fabs(ann - cases[i].announcement) < 0.5, "announcement %.2f dBFS, expected %.1f", ann, cases[i].announcement);
+		T_CHECK_MSG(fabs(traffic - cases[i].traffic) < 0.5, "traffic %.2f dBFS, expected %.1f", traffic, cases[i].traffic);
+		printf("  77.0 Hz peak: announcement %.2f dBFS, traffic %.2f dBFS\n", ann, traffic);
+		stop();
+	}
+}
+
 static void announcements(void)
 {
 	T_CASE("an announcement has the announcements' tone, while no talkgroup is on the air");
@@ -521,7 +552,7 @@ static void announcements(void)
 	clip(0);
 	quiet(3000);
 	T_CHECK_MSG(periods(ENG_ANNOUNCE) > 60, "%d periods of it", periods(ENG_ANNOUNCE));
-	T_CHECK_MSG(fabs(level(77.0, ENG_ANNOUNCE) - FULL) < 80, "77.0 Hz at %.0f", level(77.0, ENG_ANNOUNCE));
+	T_CHECK_MSG(fabs(level(77.0, ENG_ANNOUNCE) - ANN_PEAK) < 80, "77.0 Hz at %.0f", level(77.0, ENG_ANNOUNCE));
 	T_CHECK_MSG(level(600, ENG_ANNOUNCE) > 2000, "the announcement itself at %.0f", level(600, ENG_ANNOUNCE));
 	T_CHECK_MSG(level(100.0, ENG_ANNOUNCE) < NEAR && level(88.5, ENG_ANNOUNCE) < NEAR, "another tone under it");
 
@@ -558,7 +589,7 @@ static void announcements(void)
 	fresh();
 	clip(0);
 	quiet(3000);
-	T_CHECK_MSG(fabs(level(91.5, ENG_ANNOUNCE) - FULL) < 80, "91.5 Hz at %.0f", level(91.5, ENG_ANNOUNCE));
+	T_CHECK_MSG(fabs(level(91.5, ENG_ANNOUNCE) - ANN_PEAK) < 80, "91.5 Hz at %.0f", level(91.5, ENG_ANNOUNCE));
 	OK("channel 434925000 434925000 0 0");
 
 	T_CASE("announcements off: nothing is queued, nothing is spoken");
@@ -791,7 +822,7 @@ static void protected_tone(void)
 	engine_on_announce_clip(R.eng, pcm, 2 * RATE, 0);
 	quiet(3000);
 	T_CHECK_MSG(level(600, ENG_ANNOUNCE) > 16000 * PRE600, "%.0f", level(600, ENG_ANNOUNCE));
-	T_CHECK_MSG(fabs(level(100.0, ENG_ANNOUNCE) - FULL) < 60, "100.0 at %.0f, expected %.0f", level(100.0, ENG_ANNOUNCE), FULL);
+	T_CHECK_MSG(fabs(level(100.0, ENG_ANNOUNCE) - ANN_PEAK) < 60, "100.0 at %.0f, expected %.0f", level(100.0, ENG_ANNOUNCE), ANN_PEAK);
 	stop();
 }
 
@@ -821,7 +852,7 @@ static void with_the_level(void)
 	T_CASE("the ceiling holds the tone as it holds the rest of what is transmitted");
 	const int ceiling = (int)lrint(32767 * pow(10, -12 / 20.0));
 	for (int k = 0; k < 2; k++) {
-		start(k ? "[tx]\nlimit_db = -12\n" : "");
+		start(k ? "[ctcss]\nannounce_level_db = -16\n[tx]\nlimit_db = -12\n" : "[ctcss]\nannounce_level_db = -16\n");
 		T_CHECK(R.cfg.audio.tx_limit_db == (k ? -12.0f : 0.0f));
 		OK("ctcss-set 1 1 4 " MAP);             /* 77.0 Hz under the announcements */
 		fresh();
@@ -923,6 +954,7 @@ int main(void)
 	defaults();
 	the_map();
 	map_off();
+	tone_levels();
 	announcements();
 	follow();
 	hotspot();

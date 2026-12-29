@@ -41,7 +41,8 @@ typedef struct {
                                      * all the same */
     bool            normalize;      /* ... and goes out equally loud whoever speaks
                                      * (rxnorm.h), as audio_config_t says */
-    float           ctcss_level_db; /* how loud a tone of this program's is made ([ctcss] level_db); not below 0: -16 */
+    float           ctcss_level_db;          /* traffic tone peak in dBFS, default -16 */
+    float           ctcss_announce_level_db; /* standalone announcement tone peak in dBFS, default -24 */
     bool            subaudio;       /* the first radio sends a data frame under what it transmits ([subaudio] enable) */
     float           subaudio_level_db;  /* ... this loud ([subaudio] level_db); not below 0: -30 */
     bool            subaudio_input; /* a station's own data frame is read on what the first radio receives, and goes
@@ -147,7 +148,7 @@ void audio_tone_stop(audio_t *a, int radio_idx);
  *           what the sound card gave and gets all the same, so flat, and pre-emphasised. */
 void audio_ctcss_rx(audio_t *a, int radio_idx, uint64_t tones);
 int  audio_ctcss_heard(audio_t *a, int radio_idx);
-void audio_ctcss_tx(audio_t *a, int radio_idx, int tone);
+void audio_ctcss_tx(audio_t *a, int radio_idx, int tone, bool announce);
 void audio_ctcss_filter(audio_t *a, int radio_idx, bool on);
 
 /* A data frame under the voice of what this radio transmits (subaudio.h, docs/SUBAUDIO.md; [subaudio] in config.h).

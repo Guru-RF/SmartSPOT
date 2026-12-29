@@ -421,7 +421,8 @@ typedef struct {
  * announce_tone  the tone of what is announced while no talkgroup's over is on the air: radio (the default: the
  *            radio's own), none, or one of the table. Under an over of a talkgroup it is never sent.
  * announce_follow  use the selected talkgroup's tone instead, falling back to the radio's own (default off).
- * level_db   how loud the tone is made, dBFS of its peak (-40..-6). */
+ * level_db   traffic tone level, dBFS of its peak (-40..-6, default -16).
+ * announce_level_db  standalone announcement tone level, dBFS of its peak (-40..-6, default -24). */
 #define CFG_CTCSS_TONES     39      /* SA818_CTCSS_COUNT: index 0 is no tone */
 #define CFG_CTCSS_LINK      16
 #define CTCSS_TONE_RADIO    (-1)    /* announce_tone: the radio's own */
@@ -439,6 +440,7 @@ typedef struct {
     bool          announce_follow;
     int           announce_tone;            /* an index, 0 = none, or CTCSS_TONE_RADIO */
     float         level_db;
+    float         announce_level_db;
 } ctcss_config_t;
 
 typedef struct {

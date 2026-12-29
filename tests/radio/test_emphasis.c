@@ -384,8 +384,8 @@ static void transmitted(void)
 
 	T_CASE("the tone is mixed after that: within 1 dB of the level that was asked for");
 	double tone = peak_db(p, 88.5);
-	T_CHECK_MSG(fabs(tone + 16) < 1, "88.5 Hz at %.2f dBFS, not -16", tone);
-	printf("  Announced: 600 Hz %+.2f dB, 1 kHz %+.2f, 2.4 kHz %+.2f, 3 kHz %+.2f; 88.5 Hz at %.2f dBFS, asked for -16\n",
+	T_CHECK_MSG(fabs(tone + 24) < 1, "88.5 Hz at %.2f dBFS, not -24", tone);
+	printf("  Announced: 600 Hz %+.2f dB, 1 kHz %+.2f, 2.4 kHz %+.2f, 3 kHz %+.2f; 88.5 Hz at %.2f dBFS, asked for -24\n",
 	       peak_db(p, 600) + 38, peak_db(p, 1000) + 38, peak_db(p, 2400) + 38, peak_db(p, 3000) + 38, tone);
 	stop();
 
@@ -415,7 +415,7 @@ static void transmitted(void)
 	p = announced(buf);
 	int ceiling = (int)lrint(32767 * pow(10, -6 / 20.0));
 	T_CHECK_MSG(loudest(p, 3 * SEC) <= ceiling && loudest(p, 3 * SEC) > ceiling * 9 / 10, "the loudest sample is %d, the ceiling %d", loudest(p, 3 * SEC), ceiling);
-	T_CHECK_MSG(fabs(peak_db(p + SEC, 88.5) + 16) < 1, "88.5 Hz at %.2f dBFS, not -16", peak_db(p + SEC, 88.5));
+	T_CHECK_MSG(fabs(peak_db(p + SEC, 88.5) + 24) < 1, "88.5 Hz at %.2f dBFS, not -24", peak_db(p + SEC, 88.5));
 
 	/* What the ceiling bends has new, higher waves in it, and those are what reaches the channel beside this one. With a
 	 * low-pass before the ceiling only they are at -21 dB here, and at -7 dB with none. */
