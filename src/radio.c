@@ -117,7 +117,7 @@ int radio_set_volume(radio_mgr_t *m, int idx, int level)
 
 void radio_ctcss_rx(radio_mgr_t *m, int idx, uint64_t tones) { if (m->audio) audio_ctcss_rx(m->audio, idx, tones); }
 int  radio_ctcss_heard(radio_mgr_t *m, int idx) { return m->audio ? audio_ctcss_heard(m->audio, idx) : 0; }
-void radio_ctcss_tx(radio_mgr_t *m, int idx, int tone) { if (m->audio) audio_ctcss_tx(m->audio, idx, tone); }
+void radio_ctcss_tx(radio_mgr_t *m, int idx, int tone, bool announce) { if (m->audio) audio_ctcss_tx(m->audio, idx, tone, announce); }
 void radio_ctcss_filter(radio_mgr_t *m, int idx, bool on) { if (m->audio) audio_ctcss_filter(m->audio, idx, on); }
 void radio_subaudio(radio_mgr_t *m, int idx, const subaudio_info_t *info) { if (m->audio) audio_subaudio(m->audio, idx, info); }
 

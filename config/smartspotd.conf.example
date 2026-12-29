@@ -232,7 +232,8 @@ announce       = on                       # off: nothing is spoken at all (no an
 announce_follow = off                     # on uses the selected talkgroup's tone for standalone announcements.
                                           #   With no selection or no mapping it uses the radio's own tone.
 announce_tone  = radio                    # fixed choice when announce_follow is off. radio | none | <Hz e.g. 100.0>
-#level_db      = -16                      # how loud the tone is made, dB under full scale (-40 .. -6)
+#level_db          = -16                  # traffic tone level, dBFS peak (-40 .. -6)
+#announce_level_db = -24                  # standalone announcement tone level, dBFS peak (-40 .. -6)
                                           #   With a transmit ceiling, up to 40% of its peak is available for the tone.
 #tone.88.5     = svxlink 26
 #tone.100.0    = brandmeister 206

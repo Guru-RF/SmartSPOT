@@ -90,7 +90,7 @@ void radio_net_level_reset(radio_mgr_t *m, int idx);
  * given a tone of its own: every channel it is told has none both ways (radio_set_channel, radio_try_channel), whatever the state says. */
 void radio_ctcss_rx(radio_mgr_t *m, int idx, uint64_t tones);
 int  radio_ctcss_heard(radio_mgr_t *m, int idx);
-void radio_ctcss_tx(radio_mgr_t *m, int idx, int tone);
+void radio_ctcss_tx(radio_mgr_t *m, int idx, int tone, bool announce);
 void radio_ctcss_filter(radio_mgr_t *m, int idx, bool on);
 /* What the next data frame under the voice says (audio_subaudio()); NULL: none is begun. */
 void radio_subaudio(radio_mgr_t *m, int idx, const subaudio_info_t *info);

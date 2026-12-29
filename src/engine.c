@@ -217,6 +217,7 @@ struct engine {
     bool            ct_filter;                   /* ... and the voice's emphasis and filters are this program's */
     bool            ct_module;                   /* ... as the module was told last (its own three bypassed) */
     int             ct_tx;                       /* the tone that goes out with what is transmitted */
+    bool            ct_tx_announce;              /* standalone announcement level, even on the same frequency */
     bool            ct_tx_keep;                  /* what plays is the end of a talkgroup's transmission (its roger beep,
                                                   * an ID that began under it): that talkgroup's tone stays to the end */
     bool            ct_spoke;                    /* announcements were on when last looked */
@@ -576,9 +577,11 @@ static void ct_tx_sync(engine_t *e)
     } else if (e->state == ENG_PARROT) {
         t = e->ct_over ? e->ct_over : ct_own(e);    /* back to who spoke: on the tone they came in with */
     }                                       /* the output test: none, its tones are sent as they are */
-    if (t == e->ct_tx && e->ct_synced) return;
+    bool announce = e->state == ENG_ANNOUNCE && !e->ct_tx_keep;
+    if (t == e->ct_tx && announce == e->ct_tx_announce && e->ct_synced) return;
     e->ct_tx = t;
-    radio_ctcss_tx(e->mgr, e->radio, t);
+    e->ct_tx_announce = announce;
+    radio_ctcss_tx(e->mgr, e->radio, t, announce);
 }
 
 /* ---- the data frame under the voice ([subaudio], config.h; subaudio.h; docs/SUBAUDIO.md) ----

@@ -358,10 +358,11 @@ static void do_ctcss_get(radioctl_t *c, int i)
                                   o ? "," : "", sa818_ctcss_str(t), x->tone[t].link, x->tone[t].tg);
     answer(c, i,
         "{\"ok\":true,\"ctcss\":{\"software\":%s,\"map\":%s,\"announce\":%s,\"announce_tone\":\"%s\","
-        "\"radio_tone\":\"%s\",\"announce_follow\":%s,\"level_db\":%.1f,\"links\":[%s],\"entries\":[%s]}}",
+        "\"radio_tone\":\"%s\",\"announce_follow\":%s,\"level_db\":%.1f,\"announce_level_db\":%.1f,\"links\":[%s],\"entries\":[%s]}}",
         x->software ? "true" : "false", x->map ? "true" : "false", x->announce ? "true" : "false",
         x->announce_tone == CTCSS_TONE_RADIO ? "radio" : tone_word_of(x->announce_tone),
-        tone_word_of(config_ctcss_tone(c->cfg, RADIO)), x->announce_follow ? "true" : "false", (double)x->level_db, links, entries);
+        tone_word_of(config_ctcss_tone(c->cfg, RADIO)), x->announce_follow ? "true" : "false",
+        (double)x->level_db, (double)x->announce_level_db, links, entries);
 }
 
 /* "ctcss-set <map 0|1> <announce 0|1> <radio | a tone's number, 0 = none> [follow]" and then, for each tone that stands for

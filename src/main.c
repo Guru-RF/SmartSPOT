@@ -465,6 +465,7 @@ int main(int argc, char **argv)
     layout.voice_gate   = use_reflector && cfg.audio.voice_gate;
     layout.normalize    = use_reflector && cfg.audio.normalize;   /* the loopback goes on the air: as it came in */
     layout.ctcss_level_db = cfg.ctcss.level_db;
+    layout.ctcss_announce_level_db = cfg.ctcss.announce_level_db;
     layout.subaudio = cfg.subaudio.enable;
     layout.subaudio_level_db = cfg.subaudio.level_db;
     layout.subaudio_input = cfg.subaudio.input;
