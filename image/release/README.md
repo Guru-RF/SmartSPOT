@@ -1,6 +1,6 @@
 # Release images: what goes with them, and when they may go
 
-Version **1.2.2** (`VERSION`) has five images. In [targets.conf](../targets.conf)
+Version **1.2.3** (`VERSION`) has five images. In [targets.conf](../targets.conf)
 order they are `pi4-ti`, `pi5-ti`, `pi4-wm8960`, `pi5-wm8960` and
 `zero2w-wm8960`. Each includes the vocoder plugin (`-ambe`) and
 pico2wave, which speaks the announcements in English (`pico2wave -l en-US`,
@@ -15,12 +15,12 @@ below, and only when every gate is cleared.
 
 1. **The build.** `SMARTSPOT_RELEASE=1 SMARTSPOT_TARGET=<target>
    SMARTSPOT_VOCODER=mbelib-neo image/build.sh`, on the commit of the
-   tag `v1.2.2`, clean (`git status` empty), with every other setting at its
+   tag `v1.2.3`, clean (`git status` empty), with every other setting at its
    default: anything else stops it, `SMARTSPOT_VOCODER=none` too. A release
 has pico2wave without being asked (`SMARTSPOT_PICO=1` may be said, and is in
 `images.yml`; `SMARTSPOT_PICO=0` stops it), and `SMARTSPOT_VOICE` stays
 `none`. It writes
-   `smartspot-1.2.2-<target>-ambe.img.xz` and next to it the
+   `smartspot-1.2.3-<target>-ambe.img.xz` and next to it the
    manifest, the package list, `….inventory.json` (every package, its source
    package and source version, binNMUs included, and the archive it came from,
    read while the build's apt lists still existed) and `….sources/` (the
@@ -103,7 +103,7 @@ write, and only the release.
   the software update of the program itself, [`docs/UPDATE.md`](../../docs/UPDATE.md);
   the plugin from its two pinned archives, by their digests). Nothing is uploaded.
 - `.github/workflows/images.yml`, only when started by hand
-  (`workflow_dispatch`; `release` on the tag `v1.2.2` for a release build, and
+  (`workflow_dispatch`; `release` on the tag `v1.2.3` for a release build, and
   the runner: arm64 or x86_64 with qemu-user):
   1. **probe**: what the runner is and can do (`runner-setup --probe`) and
      `plan-all`, in the job's summary;
@@ -127,7 +127,7 @@ write, and only the release.
   `images.yml`. It builds nothing:
   1. **gates**: `image/release/gates --for release`, which prints every gate
      of `gates.conf` that stands before the five images and fails while one is
-     open; then the version (`VERSION`), its tag `v1.2.2` (behind the commit
+     open; then the version (`VERSION`), its tag `v1.2.3` (behind the commit
      the workflow runs on) and the run (of `images.yml`, started by hand, on
      the commit of the tag, succeeded). Nothing is fetched before all of that
      holds;
@@ -146,8 +146,8 @@ write, and only the release.
   Once every gate is cleared by reviewed commits on the default branch:
 
   ```
-  gh workflow run images.yml --ref v1.2.2 -f release=true
-  gh workflow run release.yml --ref main -f version=1.2.2 -f run_id=<that run>
+  gh workflow run images.yml --ref v1.2.3 -f release=true
+  gh workflow run release.yml --ref main -f version=1.2.3 -f run_id=<that run>
   ```
 
   The gates before an upload (`artifact`) have to be cleared in the commit of

@@ -10,7 +10,7 @@ that runs on the unit (`setup/`, `systemd/`, `etc/`), its tests (`tests/`) and
 this manual. Where the design and parts of the code come from is in
 [PROVENANCE.md](PROVENANCE.md).
 
-**Version 1.2.2 is ordered.** The owner approved release of all
+**Version 1.2.3 is ordered.** The owner approved release of all
 five images without a prior boot. Board testing follows publication
 ([release decisions](release/DECISIONS.md)). The checks are described at
 the end.
@@ -28,7 +28,7 @@ and starts the hotspot program only there (see *One board, one sound card*):
 | `pi5-wm8960` | Raspberry Pi 5 | 4th generation and older, WM8960 | `wm8960soundcard` | `wm8960-soundcard` |
 | `zero2w-wm8960` | Raspberry Pi Zero 2 W | 4th generation and older, WM8960 | `wm8960soundcard` | `wm8960-soundcard` |
 
-Each image of version 1.2.2 has the software vocoder plugin (`-ambe`: DMR,
+Each image of version 1.2.3 has the software vocoder plugin (`-ambe`: DMR,
 Fusion DN and D-STAR without a DV stick; [VOCODER-NOTICE.md](VOCODER-NOTICE.md));
 there is no release image without it. Each also speaks its announcements
 with pico2wave, in English (`pico2wave -l en-US`; the package
@@ -78,18 +78,18 @@ never a release.
 image/build.sh
 ```
 
-That builds the legacy image, the default. The five images of version 1.2.2
+That builds the legacy image, the default. The five images of version 1.2.3
 are built with `SMARTSPOT_TARGET=<target> SMARTSPOT_VOCODER=mbelib-neo
 SMARTSPOT_PICO=1`; what each of them is and carries (each also speaks with
 pico2wave, en-US):
 
 | image (release name; a test build is `smartspot-TEST-<version>-…`) | board | sound card | vocoder plugin (AMBE+2, AMBE) | its notices, in `/usr/share/doc/smartspot/` |
 |---|---|---|---|---|
-| `smartspot-1.2.2-pi4-ti-ambe` | Pi 4 Model B | TI TLV320AIC3204 | yes: mbelib-neo v2.6.15 with pffft-neo | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` (six files) |
-| `smartspot-1.2.2-pi5-ti-ambe` | Pi 5 | TI TLV320AIC3204 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
-| `smartspot-1.2.2-pi4-wm8960-ambe` | Pi 4 Model B | WM8960 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
-| `smartspot-1.2.2-pi5-wm8960-ambe` | Pi 5 | WM8960 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
-| `smartspot-1.2.2-zero2w-wm8960-ambe` | Pi Zero 2 W | WM8960 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
+| `smartspot-1.2.3-pi4-ti-ambe` | Pi 4 Model B | TI TLV320AIC3204 | yes: mbelib-neo v2.6.15 with pffft-neo | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` (six files) |
+| `smartspot-1.2.3-pi5-ti-ambe` | Pi 5 | TI TLV320AIC3204 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
+| `smartspot-1.2.3-pi4-wm8960-ambe` | Pi 4 Model B | WM8960 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
+| `smartspot-1.2.3-pi5-wm8960-ambe` | Pi 5 | WM8960 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
+| `smartspot-1.2.3-zero2w-wm8960-ambe` | Pi Zero 2 W | WM8960 | yes, as above | `IMAGE-NOTICE.md`, `VOCODER-NOTICE.md`, `vocoder-LICENSES/` |
 
 Every image also has the package list and the licences of the onboarding
 (`packages.txt`, `LICENSES/`) there, and the source that goes with it is
@@ -124,7 +124,7 @@ It writes to `image/out/` (or `SMARTSPOT_OUT`):
 
 NAME is `smartspot-TEST-<version>-<target>-ambe` for a test build (`-nocodec`
 for one without the plugin, made only when asked for),
-`smartspot-1.2.2-<target>-ambe` only for a release build
+`smartspot-1.2.3-<target>-ambe` only for a release build
 (`SMARTSPOT_RELEASE=1`, from the tagged commit; [release/README.md](release/README.md)),
 and `smartspot-<version>-rpi-arm64` for the legacy image. `image/build.sh --plan`
 says what a set of settings would build, without building.

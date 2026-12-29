@@ -1,4 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Decisions for version 1.2.3
+
+## release-decision
+
+On 2026-12-29 the owner ordered SmartSPOT 1.2.3 built and published from
+`v1.2.3`. A missing boot is not a halt. This file does not claim that any
+1.2.3 image has been booted.
+
+What changed since 1.2.2:
+
+- The CTCSS tone under a standalone announcement defaults to -24 dB peak. Traffic keeps its own tone level.
+- A release now has to include `smartspot-<version>-update-arm64.tar.xz` and its `.sha256`. A unit can take this version without a new card. Not tried on a Raspberry Pi.
+
 # Decisions for version 1.2.2
 
 ## release-decision

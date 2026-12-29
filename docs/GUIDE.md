@@ -3,10 +3,10 @@
 SmartSPOT turns a Raspberry Pi with a SmartSPOT radio board into an analog FM
 hotspot: what it does and how you use it on the air is in the
 [README](../README.md). This page is about the SD card images of version
-1.2.2: which one to take, how to check it, and how to install it.
+1.2.3: which one to take, how to check it, and how to install it.
 
 The five images are published in the
-[v1.2.2 release](https://github.com/Guru-RF/SmartSPOT/releases/tag/v1.2.2).
+[v1.2.3 release](https://github.com/Guru-RF/SmartSPOT/releases/tag/v1.2.3).
 Board testing follows publication
 ([release decisions](../image/release/DECISIONS.md)). You can also
 [build an image yourself](../image/README.md#building).
@@ -52,13 +52,13 @@ What changed since 1.1.0 is in [release decisions](../image/release/DECISIONS.md
 
 ## The file, and checking it
 
-An image is named `smartspot-1.2.2-<target>-ambe.img.xz`, for example
-`smartspot-1.2.2-pi5-ti-ambe.img.xz`. Next to it is
-`smartspot-1.2.2-<target>-ambe.img.xz.sha256`. Download both into the same
+An image is named `smartspot-1.2.3-<target>-ambe.img.xz`, for example
+`smartspot-1.2.3-pi5-ti-ambe.img.xz`. Next to it is
+`smartspot-1.2.3-<target>-ambe.img.xz.sha256`. Download both into the same
 directory and check the image **before** you write it to a card:
 
 ```sh
-sha256sum -c smartspot-1.2.2-pi5-ti-ambe.img.xz.sha256
+sha256sum -c smartspot-1.2.3-pi5-ti-ambe.img.xz.sha256
 ```
 
 It has to answer `OK`. If it does not, download the image again and do not
@@ -191,17 +191,17 @@ the dashboard shows who is talking. It is on unless you set `input = false` in
 
 Nothing is published while a gate is open. Once every gate of
 `image/release/gates.conf` has been cleared by reviewed commits and the tag
-`v1.2.2` exists, two commands publish the five images:
+`v1.2.3` exists, two commands publish the five images:
 
 ```sh
-gh workflow run images.yml --ref v1.2.2 -f release=true
-gh workflow run release.yml --ref main -f version=1.2.2 -f run_id=<the number of that images.yml run>
+gh workflow run images.yml --ref v1.2.3 -f release=true
+gh workflow run release.yml --ref main -f version=1.2.3 -f run_id=<the number of that images.yml run>
 ```
 
 The first builds, verifies and uploads the five images as artifacts of its
 run (kept 14 days). The second builds nothing: it stops with an error while
 any gate is open, and otherwise fetches those artifacts, checks them again
-and creates the GitHub Release `v1.2.2`. To see which gates are open without
+and creates the GitHub Release `v1.2.3`. To see which gates are open without
 starting anything:
 
 ```sh
