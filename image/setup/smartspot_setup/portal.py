@@ -460,12 +460,17 @@ def render(st, token, flash=None, lan=False, why=None, net=None, ts=None, here=F
 
     # --- callsign ---
     call = st.get("callsign", "")
+    reset = (" <button class=quiet type=submit formaction=/factory-reset formnovalidate>Factory reset</button>"
+             if lan and st.get("bench_reset") else "")
+    note = "Saving starts the hotspot program again."
+    if not call:
+        note = ("The bench radio starts on boot until you save a callsign." if st.get("bench_reset") else
+                "The hotspot program starts once it has a callsign; it does not transmit before.")
     out.append("<section><h2>Callsign</h2><form method=post action=/callsign>%s"
                "<label for=call>The callsign of this hotspot</label>"
                "<input type=text id=call name=callsign maxlength=31 value='%s' autocomplete=off autocapitalize=characters "
-               "spellcheck=false><p class=note>%s</p><button type=submit>Save</button></form></section>"
-               % (hid, esc(call), "The hotspot program starts once it has a callsign; it does not transmit before."
-                  if not call else "Saving starts the hotspot program again."))
+               "spellcheck=false><p class=note>%s</p><button type=submit>Save</button>%s</form></section>"
+               % (hid, esc(call), note, reset))
 
     # --- SSH ---
     ssh = st.get("ssh") or {}
@@ -992,6 +997,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ans, done = ask(srv.env, {"op": "wifi-forget", "uuid": get("uuid")}, 30), "Forgotten."
         elif path == "/retry":
             ans, done = ask(srv.env, {"op": "retry"}, 30), "Trying the known networks: the setup network goes away for a moment."
+        elif lan and path == "/factory-reset":
+            nonce = sess["reset"] = secrets.token_urlsafe(24)
+            body = ("<section><h2>Factory reset?</h2><p>This stops the radio, clears the callsign and restores the "
+                    "original radio settings. Wi-Fi, the setup code and hostname stay the same.</p>"
+                    "<p>On the next boot the hotspot will send CW and start the parrot. It will keep the existing labels.</p>"
+                    "<form method=post action=/factory-reset-confirm><input type=hidden name=token value='%s'>"
+                    "<input type=hidden name=confirm value='%s'><button type=submit>Confirm factory reset</button> "
+                    "<a href='/setup/'>Cancel</a></form></section>" % (esc(want), nonce))
+            return self._send(200, page(TITLE, body, nav=SETUP))
+        elif lan and path == "/factory-reset-confirm":
+            nonce = sess.pop("reset", None)
+            if not nonce or not secrets.compare_digest(get("confirm").encode(), nonce.encode()):
+                return self._send(403, page(TITLE, OLD_PAGE % SETUP, nav=SETUP))
+            ans = ask(srv.env, {"op": "factory-reset"}, 65)
+            done = "Callsign and radio settings reset. Restart the unit to start the bench parrot."
         elif path == "/callsign":
             ans, done = ask(srv.env, {"op": "callsign", "callsign": get("callsign")}, 30), "Callsign saved."
         elif path == "/ssh-add":

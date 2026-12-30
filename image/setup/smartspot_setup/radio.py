@@ -84,7 +84,8 @@ import socket
 import stat
 import time
 
-from . import links
+from . import links, nodeconf
+from .store import read_text, write_file
 from .validate import Refused, clean
 
 SOCKET = "/run/smartspotd/radio.sock"
@@ -98,7 +99,9 @@ BANDS = ("auto", "uhf", "vhf")                      # band = ... in the configur
 BAND_FROM = ("manual", "board", "channel", "default")       # what says the band that is in use (src/config.h)
 TONES = {"one": "1 kHz", "two": "700 and 1900 Hz"}          # the output test (src/audio.h)
 MODEL = "RF.Guru Hotspot UHF 5th gen"   # the owner's name for one hardware, given only by MODEL_RULE (_model)
-MODEL_RULE = {"firmware": "SA818S_V1.2", "board_band": "uhf", "codec": "tlv320aic3204"}
+VHF_MODEL = "RF.Guru Hotspot VHF 5th gen"
+MODEL_RULE = {"firmware": "SA818S_V1.2", "codec": "tlv320aic3204"}
+BOARD_MODELS = {"uhf": MODEL, "vhf": VHF_MODEL}
 POLICIES = ("default", "on", "off")     # [audio] output_test: left out (on, the unit's own network only), written on, written off
 WHERE = ("lan", "front")                # where a start comes from: the unit's own network, or the owner's HTTPS frontend
 LOCAL_ONLY = ("Only from the unit's own network: through the HTTPS frontend, only once the owner of the unit "
@@ -127,6 +130,8 @@ AWAY = "The hotspot program does not answer for its radio: it does not run, or i
 DEFAULTS = {
     MODEL: {"name": "rf-guru-hotspot-uhf-5th-gen", "input": ("ti_input", 47, 23.5), "converter": ("ti_output", 125, -1.0),
             "output": ("ti_lo_gain", 6, 0.0)},
+    VHF_MODEL: {"name": "rf-guru-hotspot-vhf-5th-gen", "input": ("ti_input", 57, 28.5), "converter": ("ti_output", 125, -1.0),
+                "output": ("ti_lo_gain", 7, 1.0)},
 }
 NO_MODEL = ("There are no radio defaults for this hardware: only for a model that the unit knows by its firmware, its board "
             "and its codec together")
@@ -134,7 +139,7 @@ NO_LEVELS = "The levels of this sound card are not the ones the radio defaults w
 NO_FILE = "The configuration of the hotspot program cannot be read here"
 # A card fresh from the image has no level of the codec in its configuration, and what the codec's set-up gives it (ti-audio)
 # is made for no radio. This note says that a card is such a one: image/customize.sh writes it into the images for the TI
-# codec, and nothing else ever does. first() goes by it, once; a unit brought up to date in place never had it.
+# codec, and a confirmed bench reset restores it. first() goes by it, once; a unit brought up to date in place never had it.
 FIRST = "/etc/smartspot-setup/radio-levels-new"
 FIRST_KEYS = ("ti_input", "ti_output", "ti_lo_gain")
 STALE = "The radio defaults or the levels of this unit are other ones now than the page showed: the page shows them again"
@@ -224,13 +229,13 @@ def _test(t):
 def _model(r, band, au):
     """The owner's name for this hardware (MODEL), by the owner's rule and nothing less: the module's firmware is exactly
     MODEL_RULE's, letter for letter and all of what it said (the hotspot program says whether it had to leave something
-    out); the board itself says UHF by its pins (board_band: not the band that is set, nor what Auto makes of nothing);
+    out); the board itself says UHF or VHF by its pins (board_band: not the band that is set, nor what Auto makes of nothing);
     and the codec the hotspot program found by its controls on the sound card is the TI one. Anything else, missing,
     or from a hotspot program from before this: "" (the page says that it is not known). The firmware's name alone is
     no proof of the hardware, and the board's generation the hotspot program logs is not used."""
-    ok = (r.get("firmware") == MODEL_RULE["firmware"] and r.get("firmware_whole") is True and band.get("board_band") == MODEL_RULE["board_band"]
-          and au.get("codec") == MODEL_RULE["codec"])
-    return MODEL if ok else ""
+    if (r.get("firmware") == MODEL_RULE["firmware"] and r.get("firmware_whole") is True and au.get("codec") == MODEL_RULE["codec"]):
+        return BOARD_MODELS.get(band.get("board_band"), "")
+    return ""
 
 
 def _squelch(v):
@@ -361,6 +366,41 @@ def _scan(text):
             key, value = key.strip(), links._value(rest)
         out.append((cur, key, value))
     return out
+
+
+# Only the private card installs a snapshot of its factory radio sections.
+FACTORY_RADIO = "/usr/local/lib/smartspot-bench/factory-radio.conf"
+
+
+def radio_sections(text, include=True):
+    """Split at section boundaries, keeping the image's comments and hardware-specific settings."""
+    return "\n".join(line for line, (sec, _, _) in zip(text.split("\n"), _scan(text))
+                     if (sec in ("audio", "tx", "ctcss") or sec.startswith("radio.")) == include)
+
+
+def factory_reset(env, keep):
+    template = read_text(env.p(FACTORY_RADIO), links.MAX_FILE)
+    if (not template or template != radio_sections(template) or _said(template)
+            or not nodeconf.get_key(template, "audio", "alsa_device") or _section(template) != "radio.main"):
+        raise Refused("The original radio settings are unavailable on this unit")
+
+    def reset(text):
+        links._text_file(text)
+        other = radio_sections(text, include=False)
+        call = nodeconf.get_key(other, "node", "callsign") or ""
+        if call and nodeconf.get_key(other, "node", "sysop") == call.split("-")[0]:
+            other = nodeconf.set_key(other, "node", "sysop", nodeconf.PLACEHOLDER)
+        other = nodeconf.set_key(other, "node", "callsign", nodeconf.PLACEHOLDER)
+        return other.rstrip("\n") + "\n\n" + template.rstrip("\n") + "\n"
+
+    path, old = links._load(env)
+    new = reset(old)
+    if env.systemctl("stop", "smartspot-bench-print.service", "smartspot-bench-radio.service", "smartspotd.service")[0]:
+        raise Refused("The radio could not be stopped. No settings were changed")
+    # Write the marker first. A power cut before the atomic config replacement
+    # leaves any saved levels intact, which first() always respects.
+    write_file(env.p(FIRST), "Apply the board profile on the next start.\n", 0o644)
+    keep(env, path, old, new, reset)
 
 
 def _section(text):

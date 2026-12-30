@@ -1,26 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""One credential sheet and one minute of internal echo on the Pi 4 bench."""
+"""Provision once, then run the bench parrot on boots without a stored callsign."""
+import json
 import os
 from pathlib import Path
-import struct
 import subprocess
 import sys
 import time
 
 sys.path.insert(0, "/usr/local/lib/smartspot-setup")
-from smartspot_setup import netctl, nodeconf, radio, store
+from smartspot_setup import netctl, nodeconf, radio, store, unitname
 from smartspot_setup.env import Env
 from smartspot_setup.validate import Refused
 
 BOOT = Path("/boot/firmware")
 LIB = Path("/usr/local/lib/smartspot-bench")
-UNIT = Path("/etc/systemd/system/smartspot-bench-print.service")
-WANTS = UNIT.parent / "multi-user.target.wants" / UNIT.name
-DROPIN = Path("/run/systemd/system/smartspotd.service.d/90-bench.conf")
+PROVISIONED = LIB / "provisioned"
+RADIO = "smartspot-bench-radio.service"
 CONFIG = Path("/run/smartspot-bench.conf")
-PRINTER = "ipps://172.16.31.60:443/ipp/print"
-# Kyocera ECOSYS PA3500cx, self-signed. Authenticate its public key before sending any data.
-KEY = "sha256//0snFnjd45a05W9uvvhWK8UpG/yFAXwnDYuDxk8JjrOM="
+TOKEN = LIB / ".rf-guru-print-token"
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+API = "https://rf-guru-labels-cli-607123754720.europe-west1.run.app/v1/print/text"
+PRINTER = "brother-bleukenweg-large"
 FIELDS = ("Wi-Fi network", "Passphrase", "Setup code")
 
 
@@ -30,77 +30,70 @@ def ethernet(env):
     if not rc:
         for d in netctl.parse_show(devices):
             if (d.get("GENERAL.TYPE") == "ethernet" and d.get("WIRED-PROPERTIES.CARRIER") == "on"
-                    and netctl.state_number(d.get("GENERAL.STATE")) == 100):
-                for addr in d.get("IP4.ADDRESS", []):
-                    if netctl.usable_address([addr]):
-                        return d["GENERAL.DEVICE"], addr.partition("/")[0]
+                    and netctl.state_number(d.get("GENERAL.STATE")) == 100
+                    and netctl.usable_address(d.get("IP4.ADDRESS"))):
+                return d["GENERAL.DEVICE"]
     return None
 
 
 def ready(env):
-    while True:
-        wired = ethernet(env)
-        if wired:
+    while not nodeconf.ready(env):
+        dev = ethernet(env)
+        if dev:
             values = {}
             for line in store.read_text(BOOT / netctl.DISCOVERY).splitlines():
                 key, _, value = line.partition(":")
                 if key.strip() in FIELDS and value.strip():
                     values[key.strip()] = value.strip()
-            if all(key in values for key in FIELDS):
-                return wired, [values[key] for key in FIELDS]
+            hostname = unitname.kernel(env).rstrip(".")
+            if hostname and all(key in values for key in FIELDS):
+                if not hostname.lower().endswith(".local"):
+                    hostname += ".local"
+                wifi = ("Wi-Fi", values["Wi-Fi network"], values["Passphrase"])
+                return dev, wifi, (hostname, values["Setup code"])
         time.sleep(2)
 
 
-def page(values, address):
-    # Hex strings keep arbitrary punctuation in the credentials out of PostScript syntax.
-    lines = ["%!PS-Adobe-3.0", "%%Pages: 1", "%%BoundingBox: 0 0 595 842",
-             "<< /PageSize [595 842] >> setpagedevice",
-             "/Helvetica-Bold 36 selectfont 48 744 moveto (SmartSPOT) show",
-             "/Helvetica 16 selectfont 48 710 moveto (Setup credentials    /    Keep this sheet private) show"]
-    for i, (label, value) in enumerate(zip((*FIELDS, "Ethernet address"), [*values, address])):
-        y = 618 - i * 143
-        size = min(40, 820 // len(value))  # Courier advances 0.6 em
-        lines += [f"0.8 setgray 48 {y+32} 498 1 rectfill 0 setgray",
-                  f"/Helvetica 19 selectfont 48 {y} moveto ({label}) show",
-                  f"/Courier-Bold {size} selectfont 48 {y-55} moveto <{value.encode('ascii').hex()}> show"]
-    return ("\n".join(lines) + "\nshowpage\n%%EOF\n").encode("ascii")
-
-
-def job(document):
-    def attr(tag, name, value):
-        return struct.pack(">BH", tag, len(name)) + name + struct.pack(">H", len(value)) + value
-
-    # IPP 1.1 Print-Job, request 1, operation attributes then job attributes.
-    return (struct.pack(">BBHIB", 1, 1, 2, 1, 1)
-            + attr(0x47, b"attributes-charset", b"utf-8")
-            + attr(0x48, b"attributes-natural-language", b"en")
-            + attr(0x45, b"printer-uri", PRINTER.encode("ascii"))
-            + attr(0x49, b"document-format", b"application/postscript")
-            + b"\x02" + attr(0x44, b"media", b"iso_a4_210x297mm")
-            + attr(0x21, b"copies", struct.pack(">I", 1)) + b"\x03" + document)
-
-
-def print_sheet(wired, values):
-    dev, ip = wired
+def print_label(dev, lines, token, request_id):
+    if not token or len(token.splitlines()) != 1 or any(not line or len(line) > 80 for line in lines):
+        return False
+    body = {"text": "\n".join(lines), "printer": PRINTER, "copies": 1,
+            "wait": True, "request_id": request_id}
     try:
-        # No spool file, redirects or retries (a lost reply could mean it already printed).
-        result = subprocess.run(["curl", "-q", "--fail", "--silent", "--noproxy", "*",
-                                 "--interface", "if!" + dev, "--insecure", "--pinnedpubkey", KEY,
-                                 "--connect-timeout", "6", "--max-time", "20",
-                                 "-H", "Content-Type: application/ipp", "--data-binary", "@-",
-                                 PRINTER.replace("ipps:", "https:")],
-                                input=job(page(values, ip)), stdout=subprocess.PIPE, timeout=25, check=True)
-        reply = result.stdout
-        if (len(reply) >= 9 and reply[0] in (1, 2) and reply[2] == 0
-                and reply[4:8] == b"\0\0\0\1" and reply[-1] == 3):
-            return True
+        # Keep the header and JSON off the command line and out of the journal.
+        with os.fdopen(os.memfd_create("header"), "wb") as header:
+            header.write(b"Authorization: Bearer " + token + b"\n")
+            header.seek(0)
+            fd = header.fileno()
+            result = subprocess.run(
+                ["curl", "-q", "--fail", "--silent", "--noproxy", "*", "--interface", "if!" + dev,
+                 "--connect-timeout", "6", "--max-time", "35", "--header", f"@/proc/self/fd/{fd}",
+                 "--header", "Content-Type: application/json", "--data-binary", "@-", API],
+                pass_fds=(fd,), input=json.dumps(body).encode(), stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL, timeout=40, check=True)
+        reply = json.loads(result.stdout)
+        return isinstance(reply, dict) and reply.get("status") == "printed"
     except (OSError, ValueError, subprocess.SubprocessError):
-        pass
-    try:
-        store.write_fat(BOOT / "SMARTSPOT-PRINT-ERROR.txt", "Kyocera print failed or was not confirmed.\r\n")
-    except OSError:
-        print("Could not write print failure to boot partition", file=sys.stderr)
-    return False
+        return False
+
+
+def print_labels(dev, wifi, setup, boot_id):
+    # Stable per label even if this boot's requests are replayed.
+    token = store.read_text(TOKEN).strip().encode()
+    wifi_ok = print_label(dev, wifi, token, boot_id + "-wifi")
+    setup_ok = print_label(dev, setup, token, boot_id + "-setup")
+    return wifi_ok and setup_ok
+
+
+def replay_complete(env):
+    # The command starts CW once. Further requests return playback status.
+    # The private radio selects from the two profiles using its board pins.
+    # Setup's first-boot save and the Radio page's readback can finish later.
+    if nodeconf.ready(env):
+        return False
+    steps = [str(radio.DEFAULTS[radio.BOARD_MODELS[band]][level][1])
+             for band in ("uhf", "vhf") for level in ("input", "output")]
+    return radio._tell(env, "bench parrot levels " + " ".join(steps)).get("replayed") is True
 
 
 def start_radio(env):
@@ -108,75 +101,68 @@ def start_radio(env):
     # (callsign and the board / TI audio gate) still check what will run.
     text = Path(env.node_conf).read_text()
     for section, key, value in (("node", "callsign", "ON6URE"), ("reflector", "domain", ""),
-                                ("reflector", "host", "127.0.0.1:5300"), ("control", "enabled", "off")):
+                                ("reflector", "host", "127.0.0.1:5300"), ("reflector", "state_dir", "/run/smartspotd/pki"),
+                                ("audio", "announce_mode", "cw"), ("audio", "voice_gate", "off"),
+                                ("audio", "tx_filter_chain", "off"), ("ctcss", "announce", "on"),
+                                ("dtmf", "enabled", "false"), ("control", "enabled", "off"), ("subaudio", "enable", "false"),
+                                ("log", "level", "info")):
         text = nodeconf.set_key(text, section, key, value)
     store.write_file(str(CONFIG), text, 0o640, gid=Path(env.node_conf).stat().st_gid)
-    DROPIN.parent.mkdir(parents=True, exist_ok=True)
-    DROPIN.write_text(f"""[Service]
-BindReadOnlyPaths={CONFIG}:{env.node_conf}
-PrivateNetwork=yes
-ExecStart=
-ExecStart={LIB}/radio -c {env.node_conf}
-Restart=no
-RuntimeMaxSec=5min
-""")
-    subprocess.run(["systemctl", "daemon-reload"], check=True)
-    subprocess.run(["systemctl", "start", "smartspotd.service"], check=True)
+    if nodeconf.ready(env):
+        return
+    subprocess.run(["systemctl", "start", RADIO], check=True)
+
+    # Read the real configuration outside the radio's mount namespace.
+    # A callsign saved through setup starts smartspotd, which conflicts with
+    # the bench radio. Also stand down if the file was edited by hand.
+    replayed = False
+    while not nodeconf.ready(env):
+        if not replayed:
+            try:
+                replayed = replay_complete(env)
+            except Refused:
+                pass  # The socket is starting or the channel is in use.
+        time.sleep(2 if replayed else 0.5)
+    subprocess.run(["systemctl", "stop", RADIO], check=True)
 
 
-def request(env, command, **expected):
-    deadline = time.monotonic() + 40
-    while time.monotonic() < deadline:
-        try:
-            answer = radio._tell(env, command)
-            if all(answer.get(k) == v for k, v in expected.items()):
-                return
-        except Refused:
-            pass  # Still starting or the channel is in use.
-        time.sleep(0.25)
-    raise RuntimeError("Radio did not confirm " + command)
-
-
-def echo(env, printed):
-    request(env, "get", quiet=True)
-    if not printed:
-        request(env, "bench printer")
-        request(env, "get", quiet=True)
+def provision(env, boot_id):
+    labels = ready(env)
+    if not labels or nodeconf.ready(env):
+        return
+    # Claim both jobs durably before the first POST. A restart during this
+    # same boot must neither print again nor turn on the radio.
     try:
-        request(env, "parrot on", armed=True)
-        request(env, "bench parrot")
-        request(env, "get", quiet=True)
-        time.sleep(60)
-    finally:
-        request(env, "parrot off", armed=False)
+        with PROVISIONED.open("x") as marker:
+            marker.write(boot_id + "\n")
+    except FileExistsError:
+        return
+    os.sync()
+    if not print_labels(*labels, boot_id):
+        try:
+            store.write_fat(BOOT / "SMARTSPOT-PRINT-ERROR.txt", "One or both setup labels were not confirmed.\r\n")
+        except OSError:
+            print("Could not write print failure to boot partition", file=sys.stderr)
+    return True
 
 
 def main():
     env = Env()
-    wired, values = ready(env)
-    # Consume the activation before the first irreversible action. A power
-    # interruption must never submit a second copy, even if the reply was lost.
-    WANTS.unlink()
-    os.sync()
+    if nodeconf.ready(env):
+        return
+    boot_id = BOOT_ID.read_text().strip()
+    if not boot_id:
+        return
     try:
-        printed = print_sheet(wired, values)
-        del values
+        first_boot = PROVISIONED.read_text().strip()
+    except FileNotFoundError:
+        if not provision(env, boot_id):
+            return
+    else:
+        if first_boot == boot_id:
+            return
+    if not nodeconf.ready(env):
         start_radio(env)
-        echo(env, printed)
-    finally:
-        env.systemctl("stop", "smartspotd.service")
-        for path in (DROPIN, CONFIG, UNIT, LIB / "radio", LIB / "bench.py"):
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                print("Could not remove", path, file=sys.stderr)
-        try:
-            LIB.rmdir()
-        except OSError:
-            print("Could not remove", LIB, file=sys.stderr)
-        os.sync()
-        env.systemctl("daemon-reload")
-        subprocess.run(["systemctl", "poweroff", "--no-block"], check=True)
 
 
 if __name__ == "__main__":

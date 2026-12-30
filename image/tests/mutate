@@ -618,7 +618,7 @@ MUTATIONS = [
      "through the HTTPS frontend the Radio tab would offer tones that the unit then refuses"),
     ("test_radio", S + "radio.py", 'r.get("firmware_whole") is True and ', '',
      "a module whose answer had to be cut down to SA818S_V1.2 would be named the 5th generation hardware"),
-    ("test_radio", S + "radio.py", 'band.get("board_band") == MODEL_RULE["board_band"]', 'band.get("band") == MODEL_RULE["board_band"]',
+    ("test_radio", S + "radio.py", 'BOARD_MODELS.get(band.get("board_band"), "")', 'BOARD_MODELS.get(r.get("band"), "")',
      "the band chosen on the Radio tab, not the board's straps, would name the hardware"),
     ("test_netinfo", S + "netinfo.py", 'if len(f) == 3 and f[0] == "yes":', 'if len(f) == 3:',
      "System would name a network that is only in the list, not the one the radio is associated with"),

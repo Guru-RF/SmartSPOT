@@ -1,45 +1,590 @@
+--- a/main.c
++++ b/main.c
+@@ -263,7 +263,7 @@
+
+     /* ---- config ---- */
+     if (!loopback_flag && !voccheck_flag && !confcheck_flag && !no_radio_flag) {
+-        app = apply_new(getenv(APPLY_ENV), getenv("RUNTIME_DIRECTORY"));   /* before the file is read */
++        /* No saved network links to load or resume in the local bench engine. */
+         sb  = standby_new(STANDBY_REQUEST, getenv("RUNTIME_DIRECTORY"), mono_ms());
+     }
+     config_t cfg;
+@@ -497,6 +497,13 @@
+             radio_set_net_level(mgr, i, false);     /* the loopback goes on the air: as it came in */
+         }
+     }
++
++    /* This private program has a local engine and no network clients. */
++    for (int i = 0; i < CFG_MAX_REFLECTORS; i++)
++        cfg.reflector[i].domain[0] = cfg.reflector[i].host[0] = 0;
++    cfg.brandmeister.enabled = cfg.allstar.enabled = cfg.echolink.enabled = false;
++    for (int i = 0; i < CFG_MAX_DSTAR; i++) cfg.dstar[i].enabled = false;
++    for (int i = 0; i < CFG_MAX_YSF; i++) cfg.ysf[i].enabled = false;
+
+     /* ---- vocoder: who codes AMBE for the digital backends. Created only when a
+      * digital backend is enabled. The DVSI stick is attached below by the first
+@@ -810,7 +817,7 @@
+
+     log_info("smartspotd ready: %d radio(s), %d Hz, mode=%s",
+              cfg.n_radios, cfg.audio.sample_rate,
+-             loopback ? "loopback" : "reflector");
++             loopback ? "loopback" : "local bench");
+
+     uint64_t last_rssi_ms = 0;
+     int audio_fd  = audio_rx_fd(audio);
+--- a/audio.c
++++ b/audio.c
+@@ -137,6 +137,8 @@
+     _Atomic int     ann_len[CFG_MAX_RADIOS];  /* clip length in samples      */
+     _Atomic int     ann_pos[CFG_MAX_RADIOS];  /* audio-thread play cursor    */
+     _Atomic bool    ann_active[CFG_MAX_RADIOS];
++    int             clip_frames[CFG_MAX_RADIOS];    /* audio thread, current period */
++    _Atomic int     clip_nonzero[CFG_MAX_RADIOS];   /* samples accepted by ALSA */
+
+     /* The test tone. tone_run: the one the main thread wants, its number and, in the two lowest bits, its tone_t
+      * (0 = none); tone_over: the last one whose time was up. Where it is in it, only the audio thread knows. */
+@@ -325,6 +327,7 @@
+         atomic_init(&a->ann_len[r], 0);
+         atomic_init(&a->ann_pos[r], 0);
+         atomic_init(&a->ann_active[r], false);
++        atomic_init(&a->clip_nonzero[r], 0);
+         atomic_init(&a->tone_run[r], 0);
+         atomic_init(&a->tone_over[r], 0);
+         atomic_init(&a->tone_most[r], 0);
+@@ -815,10 +818,11 @@
+             /* SUBAUDIO-INPUT */
+             station_off(a, r);
+             /* SUBAUDIO-INPUT */
+-            if (a->vgate[r]) {          /* and the over before it is done: what opens the
+-                                         * squelch from here on has to bring its own voice */
+-                a->cap_prev_cos[r] = false;
+-                a->cap_rx_tail[r]  = 0;
++            /* The previous over ended even if TX began before capture
++             * saw SQ close. The next one must get a fresh generation. */
++            a->cap_prev_cos[r] = false;
++            a->cap_rx_tail[r] = 0;
++            if (a->vgate[r]) {
+                 voicegate_reset(a->vgate[r]);
+                 before_forget(a, r);    /* and nothing of what the receiver had before, or has right after */
+             }
+@@ -828,7 +832,7 @@
+         bool cont = atomic_load(&a->gate[r]) == RX_GATE_CONTINUOUS;
+         unsigned opens = atomic_load(&a->cos_opens[r]);   /* before cos: see audio_set_cos() */
+         bool cos  = atomic_load(&a->cos[r]);
+-        bool again = cos && a->vgate[r] && a->cap_prev_cos[r] && opens != a->cap_opens[r];
++        bool again = cos && a->cap_prev_cos[r] && opens != a->cap_opens[r];
+         if (cos && opens != a->cap_opens[r]) {
+             a->ct_fresh[r] = true;              /* also a fast re-key without the voice gate */
+             a->cap_opens[r] = opens;
+@@ -1137,6 +1141,7 @@
+         if (r < 0)
+             continue;
+         a->play_cut[r] = 0;
++        a->clip_frames[r] = 0;
+         /* Abort: drop the queued TX frames (e.g. a parrot replay or network
+          * over preempted by the local user keying up, or what an over that has
+          * ended left behind) so they don't play later.
+@@ -1186,9 +1191,8 @@
+             if (n > frames) n = frames;
+             for (int i = 0; i < n; i++)
+                 a->playbuf[2 * i + ch] = a->ann_buf[r][pos + i];
+-            atomic_store(&a->ann_pos[r], pos + (n > 0 ? n : 0));
+-            if (pos + n >= len)
+-                atomic_store(&a->ann_active[r], false);   /* clip drained */
++            /* Publish progress only when write_period has handed this to ALSA. */
++            a->clip_frames[r] = n;
+             goto subtone;
+         }
+         unsigned run = atomic_load(&a->tone_run[r]);
+@@ -1322,6 +1326,23 @@
+         }
+         sent += (int)w;
+     }
++    for (int ch = 0; ch < 2; ch++) {
++        int r = a->radio_for_ch[ch];
++        if (r < 0 || !a->clip_frames[r]) continue;
++        int n = a->clip_frames[r];
++        a->clip_frames[r] = 0;
++        if (sent < n) {
++            log_error("bench: incomplete PCM write (%d of %d frames)", sent, n);
++            atomic_store(&a->ann_active[r], false);
++            continue;
++        }
++        int nonzero = 0;
++        for (int i = 0; i < n; i++) nonzero += a->playbuf[2 * i + ch] != 0;
++        atomic_fetch_add(&a->clip_nonzero[r], nonzero);
++        int pos = atomic_fetch_add(&a->ann_pos[r], n) + n;
++        if (pos == atomic_load(&a->ann_len[r]))
++            atomic_store(&a->ann_active[r], false);
++    }
+ }
+
+ static void *audio_main(void *arg)
+@@ -1532,6 +1553,9 @@
+         return -1;
+     if (atomic_load(&a->ann_active[radio_idx]))
+         return -1;                              /* a clip is already playing */
++    int first = 0;
++    while (first < n && pcm[first] == 0) first++;
++    if (first == n) return -1;                  /* never key a silent buffer */
+     if (n > a->ann_cap[radio_idx]) {            /* safe: not active here      */
+         int16_t *nb = realloc(a->ann_buf[radio_idx], (size_t)n * sizeof *nb);
+         if (!nb) return -1;
+@@ -1539,10 +1563,19 @@
+         a->ann_cap[radio_idx] = n;
+     }
+     memcpy(a->ann_buf[radio_idx], pcm, (size_t)n * sizeof *pcm);
++    atomic_store(&a->clip_nonzero[radio_idx], 0);
+     atomic_store(&a->ann_pos[radio_idx], 0);
+     atomic_store(&a->ann_len[radio_idx], n);
+     atomic_store(&a->ann_active[radio_idx], true);   /* publish last */
+     return 0;
++}
++
++bool audio_clip_written(audio_t *a, int r)
++{
++    int written = atomic_load(&a->ann_pos[r]);
++    int signal = atomic_load(&a->clip_nonzero[r]);
++    log_info("bench: ALSA accepted %d of %d samples, %d nonzero", written, atomic_load(&a->ann_len[r]), signal);
++    return signal > 0 && written == atomic_load(&a->ann_len[r]);
+ }
+
+ bool audio_announce_busy(audio_t *a, int radio_idx)
+--- a/audio.h
++++ b/audio.h
+@@ -114,10 +114,11 @@
+
+ /* Announce: play a locally-rendered PCM clip (mono S16 @ sample_rate) into the
+  * radio TX path. The clip is copied; it begins only once TX audio is enabled
+- * (the caller keys PTT first, honouring tx_delay). Returns 0, or -1 if a clip
++ * (the caller keys PTT after queuing, honouring tx_delay). Returns 0, or -1 if a clip
+  * is already playing / bad args. audio_announce_busy() is true until it
+  * drains; audio_announce_stop() aborts it. */
+ int  audio_announce_play(audio_t *a, int radio_idx, const int16_t *pcm, int n);
++bool audio_clip_written(audio_t *a, int radio_idx);
+ bool audio_announce_busy(audio_t *a, int radio_idx);
+ void audio_announce_stop(audio_t *a, int radio_idx);
+
 --- a/engine.c
 +++ b/engine.c
-@@ -1852,7 +1852,16 @@
+@@ -1,6 +1,7 @@
+ #include "engine.h"
+ #include "command.h"
+ #include "announce.h"
++#include "opus_codec.h"
+ #include "tg.h"
+ #include "txlevel.h"     /* how far the level of what is transmitted looks ahead */
+ #include "ctcss.h"
+@@ -132,6 +133,8 @@
+     /* Local parrot (#2# toggle): when on, each over is recorded (not relayed)
+      * and replayed locally over RF on key-down. */
+     bool           parrot_on;
++    bool           bench_cw_pending;
++    bool           bench_replayed;
+     bool           parrot_next;   /* ... armed while an over was on: that one goes on as it was; from the next one */
+     frame_ring_t  *parrot_buf;
+
+@@ -176,7 +179,6 @@
+     bool           link_news[ENGINE_MAX_LINKS];    /* link_call was set since it was told */
+     bool           link_fresh[ENGINE_MAX_LINKS];   /* a new stream or talker begins on it: the level of what the
+                                                     * links give the transmitter starts afresh (audio.c) */
+-    bool           parrot_level_off;               /* the parrot's echo plays: that level stands aside for it */
+     int            last_active_link;   /* last HEARD link/tg (-1 = none)       */
+     uint32_t       last_active_tg;
+     uint64_t       last_active_ms;
+@@ -370,9 +372,9 @@
+     /* the start of an over is held for a command that may come (the forward guard), and for the tone that says
+      * where it goes ([ctcss]): the second without DTMF as well */
+     e->capbuf = frame_ring_new(CAP_RING_FRAMES, AH_MAX_OPUS);
+-    if (e->dcfg && e->dcfg->enabled)
+-        e->parrot_buf = frame_ring_new(PARROT_RING_FRAMES, AH_MAX_OPUS);
+-    if (!e->capbuf || (e->dcfg && e->dcfg->enabled && !e->parrot_buf)) {
++    /* The bench arms from the local socket with DTMF disabled. */
++    e->parrot_buf = frame_ring_new(PARROT_RING_FRAMES, AH_MAX_OPUS);
++    if (!e->capbuf || !e->parrot_buf) {
+         if (e->capbuf) frame_ring_free(e->capbuf);
+         if (e->parrot_buf) frame_ring_free(e->parrot_buf);
+         free(e->ring_pcm);
+@@ -384,16 +386,9 @@
+     e->sa_rssi = -1;
+     e->ct_module = cfg && config_ctcss_in_use(cfg, radio_idx);     /* as main.c told the module at the start */
+     ct_sync(e);
+-    /* Boot/station ID first, before any network-connect announce queues up. A quiet
+-     * start has none, and the links count as spoken for: what is heard of them is
+-     * the first time one is lost. */
+-    if (quiet) {
+-        for (int i = 0; i < ENGINE_MAX_LINKS; i++) e->link_ann_done[i] = LS_CONN;
+-    } else {
+-        char t[48];
+-        snprintf(t, sizeof t, "%s RUNNING", node_call(e));
+-        announce_text(e, t);
+-    }
++    /* Bench: no separate startup ID or disconnected announcement. */
++    (void)quiet;
++    for (int i = 0; i < ENGINE_MAX_LINKS; i++) e->link_ann_done[i] = LS_DISC;
+     return e;
+ }
+
+@@ -1308,38 +1303,47 @@
+ {
+     if (e->state != ENG_IDLE || apart(e) || !e->parrot_buf || frame_ring_count(e->parrot_buf) == 0)
+         return;
+-    radio_ptt(e->mgr, e->radio, true);     /* carrier up; tx_delay via radio.c */
+-    e->state = ENG_PARROT;
+-    ct_tx_sync(e);                         /* with the tone the over came in with */
+-    radio_set_net_level(e->mgr, e->radio, false);   /* the echo goes on the air as it came in */
+-    e->parrot_level_off = true;
+-    log_info("parrot: replaying %zu frames", frame_ring_count(e->parrot_buf));
+-}
+-
+-/* The echo has played (or was cut short): the links have their one level again, from a fresh start. */
+-static void parrot_level_back(engine_t *e)
+-{
+-    if (!e->parrot_level_off) return;
+-    radio_set_net_level(e->mgr, e->radio, true);
+-    e->parrot_level_off = false;
+-}
+-
+-/* Pace recorded frames into the TX ring; unkey once everything has drained. */
+-static void parrot_pace(engine_t *e)
+-{
+-    uint8_t f[AH_MAX_OPUS];
+-    while (radio_tx_pending(e->mgr, e->radio) < PARROT_HIWATER) {
+-        ssize_t n = frame_ring_pop(e->parrot_buf, f, sizeof f);
+-        if (n < 0) break;                  /* nothing left to queue */
+-        radio_push_tx_audio(e->mgr, e->radio, f, (int)n);
+-    }
+-    if (frame_ring_count(e->parrot_buf) == 0 && radio_tx_pending(e->mgr, e->radio) == 0) {
+-        radio_ptt(e->mgr, e->radio, false);   /* drained -> unkey (tx_tail) */
+-        e->state = e->cos_open ? ENG_RX : ENG_IDLE;
+-        parrot_level_back(e);
+-        log_debug("parrot: done");
+-    }
+-}
++    /* Decode the received over before PTT. Use the same buffered PCM path
++     * as the CW clip, without network ducking, lookahead or tail trimming. */
++    const audio_config_t *a = &e->cfg->audio;
++    size_t frames = frame_ring_count(e->parrot_buf);
++    int16_t *pcm = malloc(frames * (size_t)a->period_frames * sizeof *pcm);
++    opus_chan_t *dec = opus_chan_new(a->sample_rate, a->opus_bitrate, a->opus_complexity, (int)a->opus_application);
++    int samples = 0;
++    uint8_t packet[AH_MAX_OPUS];
++    for (size_t i = 0; pcm && dec && i < frames; i++) {
++        ssize_t len = frame_ring_pop(e->parrot_buf, packet, sizeof packet);
++        if (len <= 0 || opus_chan_decode(dec, packet, (int)len, pcm + samples, a->period_frames) != a->period_frames)
++            break;
++        samples += a->period_frames;
++    }
++    if (dec) opus_chan_free(dec);
++    if ((size_t)samples == frames * (size_t)a->period_frames &&
++        radio_announce_play(e->mgr, e->radio, pcm, samples) == 0) {
++        e->state = ENG_PARROT;
++        ct_tx_sync(e);
++        log_info("bench: replaying %zu received frames (%d samples)", frames, samples);
++        radio_ptt(e->mgr, e->radio, true);
++    } else {
++        log_error("bench: cannot buffer received over for replay");
++    }
++    free(pcm);
++}
++
++static void parrot_finish(engine_t *e)
++{
++    if (radio_announce_busy(e->mgr, e->radio)) return;
++    radio_ptt(e->mgr, e->radio, false);
++    e->state = ENG_IDLE;
++    if (radio_clip_written(e->mgr, e->radio)) {
++        e->bench_replayed = true;
++        log_info("bench: parrot playback complete");
++    } else {
++        log_error("bench: incomplete or silent parrot playback");
++    }
++}
++
++bool engine_bench_replayed(const engine_t *e) { return e->bench_replayed; }
+
+ /* ---- announcements (CW over RF, ST_ANNOUNCE) ------------------------------ */
+
+@@ -1411,9 +1415,10 @@
+         }
+     }
+
+-    radio_ptt(e->mgr, e->radio, true);     /* carrier up; tx_delay via radio.c */
+     if (radio_announce_play(e->mgr, e->radio, play, play_n) == 0) {
+         e->state = ENG_ANNOUNCE;
++        if (e->bench_cw_pending) radio_bench_ready(e->mgr);
++        radio_ptt(e->mgr, e->radio, true);
+         e->ct_tx_keep = false;             /* no talkgroup is on the air: the announcements' own tone */
+         ct_tx_sync(e);
+         log_debug("engine: -> ANNOUNCE (%d samples, %d ms lead, %d queued)",
+@@ -1861,7 +1866,25 @@
 
  void engine_radio_set(engine_t *e) { e->used_ms = mono_ms(); }
 
 -bool engine_quiet(const engine_t *e) { return engine_uses(e) == 0; }
-+/* The bench waits for the entire spoken prompt, including asynchronous rendering. */
-+bool engine_quiet(const engine_t *e) { return engine_uses(e) == 0 && !ann_worker_busy(e->aw); }
-+
-+bool engine_bench_prompt(engine_t *e, bool printer)
++bool engine_quiet(const engine_t *e)
 +{
-+    if (!engine_quiet(e) || (!printer && !e->parrot_on))
++    const radio_state_t *s = radio_mgr_state(e->mgr, e->radio);
++    return s && !s->ptt && !s->carrier && engine_uses(e) == 0;
++}
++
++bool engine_bench_parrot(engine_t *e)
++{
++    if (!engine_quiet(e) || !e->parrot_buf || !spoken(e) ||
++        e->cfg->audio.announce_mode != ANNOUNCE_CW)
 +        return false;
-+    announce_text(e, printer ? "~printer unavailable" : "~parrot is on");
-+    return true;
++    char text[96];
++    snprintf(text, sizeof text, "THE PARROT IS STARTING DE %s", node_call(e));
++    e->bench_cw_pending = true;
++    announce_text(e, text);
++    if (e->state == ENG_ANNOUNCE) return true;
++    e->bench_cw_pending = false;
++    return false;
 +}
 
  unsigned engine_uses(const engine_t *e)
  {
+@@ -2046,6 +2069,9 @@
+
+ void engine_on_cos(engine_t *e, bool open)
+ {
++    /* The simplex module cannot receive during its own carrier. A change
++     * on SQ at key-up must not preempt the clip during the silent lead. */
++    if (radio_mgr_state(e->mgr, e->radio)->carrier) return;
+     if (open == e->cos_open)
+         return;
+     e->cos_open = open;
+@@ -2096,11 +2122,6 @@
+         } else if (e->state == ENG_ANNOUNCE) {
+             radio_announce_stop(e->mgr, e->radio);  /* local user preempts announce */
+             radio_ptt(e->mgr, e->radio, false);
+-        } else if (e->state == ENG_PARROT) {
+-            radio_ptt(e->mgr, e->radio, false);     /* local user preempts replay */
+-            radio_tx_discard(e->mgr, e->radio);     /* drop queued replay frames */
+-            parrot_clear(e);
+-            parrot_level_back(e);
+         }
+         e->state = ENG_RX;
+         ct_tx_sync(e);
+@@ -2719,6 +2740,11 @@
+
+ void engine_tick(engine_t *e, uint64_t now_ms)
+ {
++    /* GPIO edges are still drained during TX. Pick up any signal that
++     * remains once PTT and its tail are down. */
++    const radio_state_t *rx = radio_mgr_state(e->mgr, e->radio);
++    if (!rx->carrier && rx->cos_open != e->cos_open)
++        engine_on_cos(e, rx->cos_open);
+     if (e->cos_open || e->ringing || e->in_call || e->state == ENG_TX || e->state == ENG_TEST || apart(e))
+         e->used_ms = now_ms;
+
+@@ -2854,6 +2880,15 @@
+     if (e->state == ENG_ANNOUNCE && !radio_announce_busy(e->mgr, e->radio)) {
+         radio_ptt(e->mgr, e->radio, false);
+         e->state = e->cos_open ? ENG_RX : ENG_IDLE;
++        if (e->bench_cw_pending) {
++            e->bench_cw_pending = false;
++            if (radio_clip_written(e->mgr, e->radio)) {
++                log_info("bench: CW playback complete, listening for an over");
++                parrot_set(e, true);
++            } else {
++                log_error("bench: incomplete or silent CW playback");
++            }
++        }
+         log_debug("engine: announce done");
+     }
+
+@@ -2875,11 +2910,8 @@
+         }
+     }
+
+-    /* Local parrot: pace recorded frames into the TX ring; unkey when drained. */
+     if (e->state == ENG_PARROT)
+-        parrot_pace(e);
+-    else
+-        parrot_level_back(e);         /* however the echo ended */
++        parrot_finish(e);
+
+     announce_start_pending(e);   /* start the next queued clip once idle */
+
 --- a/engine.h
 +++ b/engine.h
-@@ -311,6 +311,7 @@
+@@ -312,6 +312,8 @@
  engine_parrot_result_t engine_parrot_arm(engine_t *e, bool on);
  bool engine_parrot_armed(const engine_t *e);
  bool engine_parrot_playing(const engine_t *e);
-+bool engine_bench_prompt(engine_t *e, bool printer);
++bool engine_bench_parrot(engine_t *e);
++bool engine_bench_replayed(const engine_t *e);
  /* Select an EchoLink node by callsign (resolved against the directory). */
  bool engine_api_select_call(engine_t *e, int slot, const char *call);
  bool engine_api_mute(engine_t *e, int link, uint32_t tg, bool on);
+--- a/radio.c
++++ b/radio.c
+@@ -8,6 +8,7 @@
+ #include <string.h>
+
+ struct radio_mgr {
++    bool bench_ready;   /* No PTT from any source until the board levels have been written. */
+     radio_channel_t  trying[CFG_MAX_RADIOS];    /* SW_TRY_CHANNEL under way */
+     const config_t  *cfg;
+     gpio_t          *gpio;
+@@ -205,6 +206,10 @@
+         return -1;
+     return audio_announce_play(m->audio, idx, pcm, n);
+ }
++bool radio_clip_written(radio_mgr_t *m, int idx)
++{
++    return audio_clip_written(m->audio, idx);
++}
+ bool radio_announce_busy(radio_mgr_t *m, int idx)
+ {
+     return (idx >= 0 && idx < m->n) && audio_announce_busy(m->audio, idx);
+@@ -297,6 +302,8 @@
+     audio_request_tx_trim(m->audio, idx, 0);
+ }
+
++void radio_bench_ready(radio_mgr_t *m) { m->bench_ready = true; }
++
+ void radio_ptt(radio_mgr_t *m, int idx, bool on)
+ {
+     if (idx < 0 || idx >= m->n)
+@@ -306,11 +313,14 @@
+     uint64_t now = mono_ms();
+
+     if (on) {
+-        if (s->ptt)
++        if (!m->bench_ready || s->ptt || !audio_announce_busy(m->audio, idx))
+             return;
++        if (gpio_ptt_set(m->gpio, idx, true) != 0) {
++            audio_announce_stop(m->audio, idx);
++            return;
++        }
+         s->ptt = true;
+         s->carrier = true;
+-        gpio_ptt_set(m->gpio, idx, true);
+         audio_set_ptt(m->audio, idx, true);    /* suppress RX immediately */
+         tx_queue_clear(m, idx, "down");        /* this transmission begins with what is handed over for it */
+         m->tx_delay_deadline[idx] = now + (uint64_t)rc->tx_delay_ms;
+--- a/radio.h
++++ b/radio.h
+@@ -66,6 +66,7 @@
+ int  radio_set_volume(radio_mgr_t *m, int idx, int level);
+ int  radio_set_filter(radio_mgr_t *m, int idx, int emphasis, int highpass, int lowpass);
+ int  radio_set_rx_gate(radio_mgr_t *m, int idx, rx_gate_t gate);
++void radio_bench_ready(radio_mgr_t *m);
+ void radio_ptt(radio_mgr_t *m, int idx, bool on);
+ void radio_request_rssi(radio_mgr_t *m, int idx);
+
+@@ -101,6 +102,7 @@
+ /* Announcements: play a locally-rendered PCM clip into the TX path (key PTT
+  * first), poll busy, or abort. RX metering drives the input auto-tune. */
+ int  radio_announce_play(radio_mgr_t *m, int idx, const int16_t *pcm, int n);
++bool radio_clip_written(radio_mgr_t *m, int idx);
+ bool radio_announce_busy(radio_mgr_t *m, int idx);
+ void radio_announce_stop(radio_mgr_t *m, int idx);
+ /* The output test's tones: audio.h. Key PTT as for a clip. */
+--- a/levels.c
++++ b/levels.c
+@@ -383,6 +383,36 @@
+     return rc;
+ }
+
++/* Bench only. These three TI controls are stereo with raw step values.
++ * Write the whole profile before looking. A stale or refused read must
++ * never undo a successful write or keep the parrot waiting. */
++bool levels_bench(const char *card, audio_config_t *audio, int input, int output)
++{
++    snd_ctl_t *ctl = NULL;
++    if (input < 0 || input > TI_INPUT_MAX || output < 0 || output > TI_LO_GAIN_MAX ||
++        snd_ctl_open(&ctl, card, SND_CTL_NONBLOCK) < 0)
++        return false;
++    const char *names[] = { CONTROL[CODEC_TI3204][LEVEL_INPUT], CONTROL[CODEC_TI3204][LEVEL_OUTPUT], TI_DIGITAL };
++    const long steps[][2] = { {input, input}, {output, output}, {TI_OUTPUT_STEP, TI_OUTPUT_STEP} };
++    for (int k = 0; k < 3; k++) {
++        if (ctl_write(ctl, names[k], steps[k], 2) != 0) {
++            snd_ctl_close(ctl);
++            return false;
++        }
++    }
++    audio->ti_input = input;
++    audio->ti_lo_gain = output;
++    audio->ti_output = TI_OUTPUT_STEP;
++    for (int k = 0; k < 3; k++) {
++        if (!ctl_has(ctl, names[k], steps[k])) {
++            log_warn("bench: TI profile readback unconfirmed, continuing with CW and parrot");
++            break;
++        }
++    }
++    snd_ctl_close(ctl);
++    return true;
++}
++
+ void levels_start(const char *card, codec_t c, config_t *cfg)
+ {
+     audio_config_t *a = &cfg->audio;
+--- a/levels.h
++++ b/levels.h
+@@ -38,6 +38,7 @@
+  * it. The input gain if there is one, the converter's digital volume (always TI_OUTPUT_STEP: another ti_output is said and
+  * not followed), the line-out driver (ti_lo_gain). One that does not take is said, and is no reason not to start.
+  * On any other codec: nothing (main.c, mixer.h). */
++bool levels_bench(const char *card, audio_config_t *audio, int input, int output);
+ void levels_start(const char *card, codec_t c, config_t *cfg);
+
+ /* What the codec has now. -1: not such a codec, or it did not answer. */
 --- a/radioctl.c
 +++ b/radioctl.c
-@@ -1240,6 +1240,12 @@
-         do_ctcss_set(c, i, line + 10);
-     } else if (!strcmp(line, "parrot on") || !strcmp(line, "parrot off")) {
-         do_parrot(c, i, line[8] == 'n');
-+    } else if (!strcmp(line, "bench printer") || !strcmp(line, "bench parrot")) {
+@@ -27,6 +27,7 @@
+ } client_t;
+
+ struct radioctl {
++    bool bench_started;
+     config_t    *cfg;
+     radio_mgr_t *mgr;
+     engine_t    *eng;
+@@ -1200,6 +1201,33 @@
+     return !*s;
+ }
+
++/* Both profiles come from setup's defaults table. The pins are already
++ * known here, independent of the Radio page's firmware and mixer queries. */
++static void bench_parrot(radioctl_t *c, int i, int uhf_in, int uhf_out, int vhf_in, int vhf_out)
++{
++    if (!c->bench_started) {
 +        const char *why = in_the_way(c, ASK_PARROT);
-+        if (why || !engine_bench_prompt(c->eng, !strcmp(line, "bench printer")))
++        radio_band_t band = c->cfg->radios[RADIO].board_band;
++        if (why || !engine_quiet(c->eng) || c->codec != CODEC_TI3204 || (band != BAND_UHF && band != BAND_VHF)) {
 +            refuse(c, i, why ? why : "Not ready");
-+        else
-+            answer(c, i, "{\"ok\":true}");
-     } else if (!strcmp(line, "test-stop")) {
-         engine_test_stop(c->eng, "stopped");
-         answer(c, i, "{\"ok\":true,\"left_ms\":0}");
++            return;
++        }
++        bool vhf = band == BAND_VHF;
++        if (!levels_bench(c->card, &c->cfg->audio, vhf ? vhf_in : uhf_in, vhf ? vhf_out : uhf_out)) {
++            refuse(c, i, "Cannot write TI profile");
++            return;
++        }
++        if (!engine_bench_parrot(c->eng)) {
++            refuse(c, i, "Not ready");
++            return;
++        }
++        c->bench_started = true;
++    }
++    answer(c, i, "{\"ok\":true,\"armed\":%s,\"replayed\":%s}",
++           engine_parrot_armed(c->eng) ? "true" : "false",
++           engine_bench_replayed(c->eng) ? "true" : "false");
++}
++
+ static void handle(radioctl_t *c, int i, const char *line)
+ {
+     unsigned rx, tx;
+@@ -1207,7 +1235,10 @@
+     int wide, tone, value, max_ms, end = -1;
+     tone_t tone_is;
+     char word[8], id[33], in[4], out[4], codec[16], again[LINE_MAX_];
+-    if (!strcmp(line, "get")) {
++    int ui, uo, vi, vo;
++    if (sscanf(line, "bench parrot levels %2d %2d %2d %2d%n", &ui, &uo, &vi, &vo, &end) == 4 && end == (int)strlen(line)) {
++        bench_parrot(c, i, ui, uo, vi, vo);
++    } else if (!strcmp(line, "get")) {
+         do_get(c, i);
+     } else if (!strcmp(line, "smeter dummy") || !strcmp(line, "smeter external")) {
+         do_smeter(c, i, line[7] == 'd');

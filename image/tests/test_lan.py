@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))    # python3 -I:
 
 from support import Bench, sandbox                                 # noqa: E402  pylint: disable=wrong-import-position
 from test_units import ed25519                                     # noqa: E402  pylint: disable=wrong-import-position
-from smartspot_setup import nodeconf, portal                       # noqa: E402  pylint: disable=wrong-import-position
+from smartspot_setup import nodeconf, portal, radio                        # noqa: E402  pylint: disable=wrong-import-position
 from smartspot_setup.daemon import Server                          # noqa: E402  pylint: disable=wrong-import-position
 
 LAN_UNIT = "smartspot-setup-lan.service"
@@ -362,6 +362,55 @@ class Web(Pages):
         self.assertEqual(len(self.unit.lan.shared.sessions), portal.MAX_SESSIONS)
 
     # ---- the settings, and that they stay ------------------------------------------------------------
+
+    def test_bench_factory_reset_beside_save(self):
+        b = self.online_on_the_cable(wifi="Home")
+        cookie = self.sign_in()
+        token = self.token(cookie=cookie)
+        self.assertNotIn("Factory reset", self.http("GET", "/setup/", cookie=cookie)[2])
+        self.assertEqual(self.http("POST", "/callsign", {"token": token, "callsign": "ON0OWN-HS"}, cookie=cookie)[0], 303)
+        fresh = "[audio]\nalsa_device = plughw:CARD=audiosensepi\nti_output_max = 139\n[radio.main]\nband = auto\nsquelch = 8\n[ctcss]\nannounce = on\n"
+        folder = os.path.dirname(b.env.p(radio.FACTORY_RADIO))
+        os.makedirs(folder)
+        with open(b.env.p(radio.FACTORY_RADIO), "w", encoding="utf-8") as f:
+            f.write(radio.radio_sections("[node]\ncallsign = N0CALL\n" + fresh))
+        with open(os.path.join(folder, "provisioned"), "w", encoding="utf-8") as f:
+            f.write("first")
+        with open(b.env.node_conf, "a", encoding="utf-8") as f:
+            f.write("[audio]\nti_input = 53\nti_lo_gain = 9\nti_output = 126\n[radio.main]\nband = vhf\n"
+                    "freq_rx = 145.0000\nsquelch = 3\n[ctcss]\nannounce = off\n")
+        saved = b.tree("/etc/NetworkManager/system-connections")
+        identity = (b.read(ACCESS), b.read("/etc/hostname"), b.c.net.claim)
+        form = {"token": token}
+        start, confirm = "/factory-reset", "/factory-reset-confirm"
+        self.assertNotIn("Factory reset", self.http("GET", "/setup/")[2])
+        text = self.http("GET", "/setup/", cookie=cookie)[2]
+        card = text.split("<h2>Callsign</h2>")[1].split("</section>")[0]
+        self.assertIn("Saving starts the hotspot program again.", card)
+        self.assertRegex(card, r">Save</button> <button [^>]*formaction=/factory-reset [^>]*>Factory reset</button>")
+        self.assertNotIn(b"Factory reset", portal.render(b.status(), token, lan=False))
+        for path in (start, confirm):
+            self.assertEqual(self.http("POST", path, form)[0], 403)
+            self.assertEqual(self.http("POST", path, {"token": "wrong"}, cookie=cookie)[0], 403)
+        self.assertEqual(self.http("POST", confirm, form, cookie=cookie)[0], 403)
+        status, _, text = self.http("POST", start, form, cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertIn("Confirm factory reset", text)
+        self.assertEqual(nodeconf.callsign(b.env), "ON0OWN-HS")
+        self.assertFalse(radio.first_due(b.env))
+        form["confirm"] = re.search(r"name=confirm value='([A-Za-z0-9_-]+)'", text).group(1)
+        self.assertEqual(self.http("POST", confirm, form, cookie=cookie)[0], 303)
+        self.assertEqual(self.http("POST", confirm, form, cookie=cookie)[0], 403)
+        self.assertFalse(self.flash(cookie=cookie)[0])
+        after = b.read("/etc/smartspotd/smartspotd.conf")
+        self.assertEqual(nodeconf.get_key(after, "node", "callsign"), "N0CALL")
+        self.assertEqual(nodeconf.get_key(after, "node", "sysop"), "N0CALL")
+        self.assertEqual(nodeconf.get_key(after, "reflector", "domain"), "be.svx.link")
+        self.assertEqual(radio.radio_sections(after), fresh)
+        self.assertTrue(radio.first_due(b.env))
+        self.assertEqual(b.read("/usr/local/lib/smartspot-bench/provisioned"), "first")
+        self.assertEqual(b.tree("/etc/NetworkManager/system-connections"), saved)
+        self.assertEqual((b.read(ACCESS), b.read("/etc/hostname"), b.c.net.claim), identity)
 
     def test_callsign_ssh_key_and_wifi_from_the_cable_and_they_stay(self):
         b = self.online_on_the_cable()

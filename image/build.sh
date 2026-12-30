@@ -112,8 +112,8 @@
 #                                   No other voice can be put in an image (image/verify)
 #   SMARTSPOT_VOICE_DIR=dir         with it: the voice's three files, each as pinned (en_US-kristin-medium.onnx,
 #                                   en_US-kristin-medium.onnx.json, MODEL_CARD). The voice is never fetched
-#   SMARTSPOT_BENCH_PRINT=0         1: local pi4-ti TEST only, with Pico. Prints credentials and transmits
-#                                   before poweroff (bench-print/README.md).
+#   SMARTSPOT_BENCH_PRINT=0         1: local pi4-ti TEST only, with Pico. Prints two setup labels
+#                                   and runs the parrot on every unconfigured boot (bench-print/README.md).
 #   SMARTSPOT_KEEP_SOURCE=1         0 removes /opt/smartspot (this source tree) after the build
 #   SMARTSPOT_BASE_IMAGE=file       a base image that is already here (.img or .img.xz, NOT checked)
 #   SMARTSPOT_KEEP_IMG=0            1 keeps the uncompressed image in the work directory
@@ -286,7 +286,7 @@ resolve_version() {
         release_checks
         VERSION=$RELEASE_VERSION
     elif [ "$BENCH_PRINT" = 1 ]; then
-        VERSION=$(git -C "$SRC" rev-parse --short HEAD)-bench-print
+        VERSION=$(git -C "$SRC" rev-parse --short HEAD)-bench-brother-pcm
     else
         if [ -n "$VERSION" ] && release_like "$VERSION"; then
             die "SMARTSPOT_VERSION=$VERSION looks like a release. A release is made with SMARTSPOT_RELEASE=1 only
@@ -320,6 +320,13 @@ host_main() {
         [ "$TARGET" = legacy ] || printf 'board=%s\ncodec=%s\ncard=%s\noverlay=%s\n' "$(target_field 2)" "$(target_field 3)" "$(target_field 4)" "$(target_field 5)"
         printf 'ti_output_max=%s\nvoice=%s\npico=%s\n' "${TI_OUTPUT_MAX:-default}" "$VOICE" "$PICO"
         return 0
+    fi
+
+    local print_token
+    if [ "$BENCH_PRINT" = 1 ] && [ "$builder_only" = 0 ] && [ "$fetch_only" = 0 ]; then
+        print_token=$(dirname "$(git -C "$SRC" rev-parse --path-format=absolute --git-common-dir)")/.rf-guru-print-token
+        [ -f "$print_token" ] && grep -q '[^[:space:]]' "$print_token" ||
+            die "bench printing needs a nonempty .rf-guru-print-token in the main checkout"
     fi
 
     step "The machine"
@@ -368,6 +375,9 @@ host_main() {
 
     mkdir -p "$WORK" "$OUT"
     local -a mounts=(-v "$SRC:/src:ro" -v "$WORK:/work" -v "$OUT:/out")
+    if [ -n "${print_token:-}" ]; then
+        mounts+=(-v "$print_token:/input/.rf-guru-print-token:ro")
+    fi
     if [ -n "$BASE_IMAGE" ]; then
         [ -f "$BASE_IMAGE" ] || die "SMARTSPOT_BASE_IMAGE: $BASE_IMAGE is not a file"
         mounts+=(-v "$(realpath "$BASE_IMAGE"):/input/$(basename "$BASE_IMAGE"):ro")
@@ -397,7 +407,7 @@ host_main() {
     exec podman run --rm --device /dev/fuse --cap-add SYS_ADMIN --security-opt label=disable \
         "${mounts[@]}" \
         -e SMARTSPOT_IN_CONTAINER=1 -e SMARTSPOT_FETCH_ONLY="$fetch_only" -e SMARTSPOT_VERSION="$VERSION" \
-        -e SMARTSPOT_TARGET="$TARGET" -e SMARTSPOT_VOCODER="$VOCODER" -e SMARTSPOT_RELEASE="$RELEASE" \
+        -e SMARTSPOT_TARGET="$TARGET" -e SMARTSPOT_VOCODER="$VOCODER" -e SMARTSPOT_RELEASE \
         -e SMARTSPOT_BENCH_PRINT="$BENCH_PRINT" \
         -e SMARTSPOT_PROFILE="$PROFILE" -e SMARTSPOT_DEV_AUTHORIZED_KEYS="$DEV_KEYS" \
         -e SMARTSPOT_PRIVATE_BENCH="$BENCH_ACK" -e SMARTSPOT_MBELIB_NEO_DIR="$NEO_DIR" -e SMARTSPOT_PFFFT_DIR="$PFFFT_DIR" \
@@ -604,6 +614,7 @@ prepare_image() {
     step "Image"
     rm -rf "$B"
     mkdir -p "$B" "$MNT" "$FW"
+    if [ "$BENCH_PRINT" = 1 ]; then chmod 700 "$B"; fi
     IMG=$B/$NAME.img
     case $BASE in
     *.xz) xz -dc "$BASE" >"$B/base.img" ;;
@@ -765,7 +776,7 @@ copy_source() {
     mkdir -p "$MNT/opt/smartspot"
     tar -C "$SRC" \
         --exclude=./image/bench-print \
-        --exclude=./.git --exclude=./.claude --exclude=./.worktrees --exclude=./smartspotd --exclude=./ah-test \
+        --exclude=.rf-guru-print-token --exclude=./BENCH-HANDOFF.md --exclude=./.git --exclude=./.claude --exclude=./.worktrees --exclude=./smartspotd --exclude=./ah-test \
         --exclude='*.o' --exclude='./src/*.d' --exclude='./tests/*.d' --exclude=./config/smartspotd.conf --exclude=./user.csv \
         --exclude=./image/work --exclude=./image/out --exclude='*.pyc' --exclude=__pycache__ \
         --exclude=./build --exclude='*.so' --exclude=./tests/ysf/ysf_golden_test \
@@ -815,7 +826,7 @@ build_sources() {
     rm -rf "$s" && mkdir -p "$s"
     tar -C "$SRC" --sort=name --owner=0 --group=0 --numeric-owner \
         "${omit[@]}" \
-        --exclude=./.git --exclude=./.claude --exclude=./.worktrees --exclude=./smartspotd --exclude=./ah-test \
+        --exclude=.rf-guru-print-token --exclude=./BENCH-HANDOFF.md --exclude=./.git --exclude=./.claude --exclude=./.worktrees --exclude=./smartspotd --exclude=./ah-test \
         --exclude='*.o' --exclude='./src/*.d' --exclude='./tests/*.d' --exclude=./config/smartspotd.conf --exclude=./user.csv \
         --exclude=./image/work --exclude=./image/out --exclude='*.pyc' --exclude=__pycache__ \
         --exclude=./build --exclude='*.so' --exclude=./tests/ysf/ysf_golden_test \
@@ -1157,7 +1168,14 @@ container_main() {
     copy_source
     run_customize
     tidy
+    if [ "$BENCH_PRINT" = 1 ]; then
+        # Keep the secret out of the source trees and the build chroot.
+        umask 077
+        install -o root -g root -m 600 /input/.rf-guru-print-token "$MNT/usr/local/lib/smartspot-bench/"
+        [ -s "$MNT/usr/local/lib/smartspot-bench/.rf-guru-print-token" ] || die "empty print token"
+    fi
     close_image
+    if [ "$BENCH_PRINT" = 1 ]; then rm -f "$MNT/usr/local/lib/smartspot-bench/.rf-guru-print-token"; fi
     pack_firmware
     assemble
     compress

@@ -1,38 +1,275 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Exercise the real socket parser and the announcement worker stand-in, without hardware.
+# Exercise the real socket parser, CW renderer and echo audio path without hardware.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 cp -r src "$d/"
 (cd "$d/src" && git apply - < "$OLDPWD/image/bench-print/prompts.patch")
+# Exercise write_period with a simulated ALSA sink, including short writes.
+sed -e 's/callsign = N0TEST/callsign = ON6URE/' \
+    -e 's/434\.9250/145.9250/g' \
+    -e '/build_playback(a, PERIOD);/a\	write_period(a);' tests/radio/rig.c > "$d/rig.c"
+cat >> "$d/rig.c" <<'END'
+/* Observe the audio thread's actual buffer at the GPIO edge. */
+const int16_t *queued_pcm(audio_t *a, int *n)
+{
+    *n = atomic_load(&a->ann_len[0]);
+    return atomic_load(&a->ann_active[0]) && !atomic_load(&a->ann_pos[0]) ? a->ann_buf[0] : NULL;
+}
+END
+sed 's/R.gate = true;/R.gate = R.cfg.audio.voice_gate;/' tests/radio/page.h > "$d/page.h"
 cat > "$d/test.c" <<'END'
-#define main stock_tests
-#include "test_parrot.c"
-#undef main
+#include "announce.h"
+#include <math.h>
+#include "page.h"
+
+#define ARMED(is) T_CHECK(engine_parrot_armed(R.eng) == (is))
+#define SILENT() T_CHECK(!out.keyings && !out.keyed && !out.said[0])
+
+static void begin(void)
+{
+    static engine_link_t unused;
+    rig_links = &unused;
+    rig_n_links = 0;
+    card(TI, 6);
+    rig_audio_conf = "announce_mode = cw\nvoice_gate = off\nannounce_lead_ms = 600\n[dtmf]\nenabled = false\n[control]\nenabled = off\n";
+    up(CODEC_TI3204, false);
+    rig_audio_conf = "";
+    T_CHECK(!R.cfg.dtmf.enabled && R.cfg.audio.announce_mode == ANNOUNCE_CW);
+    T_CHECK(!R.gate && R.cfg.radios[0].freq_rx_hz == 145925000 && R.cfg.radios[0].freq_tx_hz == 145925000);
+    R.cfg.radios[0].board_band = BAND_VHF;
+}
+
+static void quiet(void)
+{
+    for (int t = 0; t < 60000 && !engine_quiet(R.eng); t += 20) turn(NULL);
+    T_CHECK(engine_quiet(R.eng));
+}
+
+#define ARM "bench parrot levels 47 6 57 7"
+#define WARNING "TI profile readback unconfirmed"
+
+#include <alsa/asoundlib.h>
+#include <errno.h>
+static int read_error;
+int __real_snd_ctl_elem_read(snd_ctl_t *ctl, snd_ctl_elem_value_t *val);
+int __wrap_snd_ctl_elem_read(snd_ctl_t *ctl, snd_ctl_elem_value_t *val)
+{
+    if (read_error) return read_error;
+    return __real_snd_ctl_elem_read(ctl, val);
+}
+
+static void before_keying(rig_ctl_t *control)
+{
+    (void)control;
+    T_CHECK(!out.keyed && out.keyings == 0);
+}
+
+static int16_t tx[RATE * 40];
+static size_t samples;
+
+static bool fail_write;
+static int queued;
+static int16_t prepared[RATE * 40];
+const int16_t *queued_pcm(audio_t *a, int *n);
+
+static void ptt(bool on)
+{
+    if (!on) return;
+    const int16_t *pcm = queued_pcm(R.audio, &queued);
+    T_CHECK(pcm && queued > 0 && queued < RATE * 40);
+    if (!pcm || queued <= 0 || queued >= RATE * 40) return;
+    memcpy(prepared, pcm, (size_t)queued * sizeof *prepared);
+    int i = 0;
+    while (i < queued && !pcm[i]) i++;
+    T_CHECK(i < queued);
+    samples = 0;
+}
+
+snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *pcm, const void *buf, snd_pcm_uframes_t frames)
+{
+    (void)pcm;
+    if (out.keyed && fail_write && audio_announce_busy(R.audio, 0)) return -EIO;
+    const int16_t *lr = buf;
+    if (frames > 137) frames = 137;
+    if (out.keyed)
+        for (size_t i = 0; i < frames && samples < sizeof tx / sizeof *tx; i++)
+            tx[samples++] = lr[2 * i];
+    return (snd_pcm_sframes_t)frames;
+}
+
+static void check_audio(void)
+{
+    T_CHECK(queued > 0 && samples >= (size_t)queued);
+    T_CHECK(memmem(tx, samples * sizeof *tx, prepared, (size_t)queued * sizeof *prepared));
+}
+
 int main(void)
 {
+    (void)M;   /* no serial worker in this test */
     begin();
-    NO("bench parrot", "Not ready");
     NO("bench arbitrary words", "Bad request");
-    OK("bench printer");
-    T_CHECK(!strcmp(out.said, "~printer unavailable|"));
-    quiet(); fresh();
-    OK("parrot on"); ARMED(true); SILENT();
-    OK("bench parrot");
-    T_CHECK(!strcmp(out.said, "~parrot is on|"));
+    NO("bench parrot", "Bad request");
+    radio_ptt(R.mgr, 0, true);
+    ARMED(false); SILENT();
+    R.cfg.radios[0].board_band = BAND_AUTO;
+    NO(ARM, "Not ready"); SILENT();    /* no assumption from 145.925 MHz */
+    R.cfg.radios[0].board_band = BAND_UHF;
+    TI[1].stuck = 2;
+    NO(ARM, "Cannot write"); ARMED(false); SILENT();
+    TI[1].stuck = 0;
+    int before = writes();
+    t_log_reset();
+    rig_ctl_wrote = before_keying;
+    rig_on_ptt = ptt;
+    OK(ARM); ARMED(false);
+    T_EQ(writes() - before, 3);
+    T_EQ(t_log_count(WARNING), 0);
+    for (int k = 0; k < 2; k++)
+        T_CHECK(TI[0].v[k] == 47 && TI[1].v[k] == 125 && TI[2].v[k] == 6);
+    T_CHECK(strstr(reply, "\"armed\":false") && strstr(reply, "\"replayed\":false"));
+    /* SQ changes at key-up, during the silent lead, on this simplex radio. */
+    rig_squelch(&R, true);
+    rig_idle(&R, 40);
+    rig_squelch(&R, false);
+    ARMED(false);
+    OK("get"); T_CHECK(strstr(reply, "\"quiet\":false"));
+    quiet();
+    check_audio();
+    rig_ctl_wrote = NULL;
+    T_CHECK(out.keyings == 1 && out.tx_samples > 0 && !out.keyed);
+    T_CHECK(!out.said[0]);   /* No voice worker submission. */
+    ARMED(true);
+
+    /* Compare the complete waveform at the simulated DAC, after lead silence. */
+    const char *message = "THE PARROT IS STARTING DE ON6URE";
+    int n = announce_cw_samples(message, ANNOUNCE_WPM);
+    int16_t *clip = malloc((size_t)n * sizeof *clip);
+    T_CHECK(announce_render_cw(message, ANNOUNCE_WPM, ANNOUNCE_TONE_HZ,
+                               ANNOUNCE_AMP, clip, n) == n);
+    T_CHECK(memmem(tx, samples * sizeof *tx, clip, (size_t)n * sizeof *clip));
+    free(clip);
+    OK(ARM); ARMED(true);
+    T_CHECK(out.keyings == 1 && !out.keyed);
+
+    T_CHECK(strstr(reply, "\"replayed\":false"));
+    /* A handheld's short steady tone is a valid over even without speech. */
+    int16_t tone[RATE];
+    sig_tone(tone, RATE, 1000, -12);
+    rig_clear();
+    rig_squelch(&R, true);
+    rig_play(&R, tone, RATE);
+    rig_squelch(&R, false);
+    T_CHECK(engine_parrot_playing(R.eng));
+    OK(ARM); T_CHECK(strstr(reply, "\"replayed\":false"));
+    rig_squelch(&R, true);    /* a glitch during the replay must not cut it short */
+    rig_idle(&R, 40);
+    rig_squelch(&R, false);
+    quiet();
+    check_audio();
+    T_CHECK(queued == RATE && out.tx_samples > RATE / 2 && out.keyings == 1);
+    /* Check for the received 1 kHz, not just some nonzero signal. */
+    double re = 0, im = 0;
+    for (size_t i = 0; i < samples; i++) {
+        re += tx[i] * cos(2 * M_PI * 1000 * i / RATE);
+        im += tx[i] * sin(2 * M_PI * 1000 * i / RATE);
+    }
+    T_CHECK(hypot(re, im) > 500 * RATE);
+    OK(ARM); T_CHECK(strstr(reply, "\"replayed\":true"));
+    n = sig_wav("cmu_us_slt_arctic_a0002.wav", &clip);
+
+    /* The same process must replay successive overs without another arm or ID. */
+    for (int i = 0; i < 3; i++) {
+        rig_clear();
+        rig_squelch(&R, true);
+        rig_play(&R, clip, n);
+        rig_squelch(&R, false);
+        rig_idle(&R, 300);
+        T_CHECK(engine_parrot_playing(R.eng));
+        quiet();
+        check_audio();
+        T_CHECK(out.keyings == 1 && out.tx_samples > 0 && !out.keyed && out.sent == 0);
+        ARMED(true);
+    }
+    down();
+
+    /* Refused, late, and stale readbacks: one warning and one CW even
+     * when the client retries. The handheld audio must still replay. */
+    for (int fault = 0; fault < 3; fault++) {
+        begin();
+        t_log_reset();
+        before = writes();
+        read_error = fault == 0 ? -EIO : fault == 1 ? -EAGAIN : 0;
+        if (fault == 2) {
+            TI[2].v[1] = 3;
+            TI[2].stuck = 1;
+        }
+        OK(ARM); ARMED(false);
+        T_CHECK(out.keyings == 1);
+        OK(ARM);
+        T_EQ(writes() - before, 3);
+        T_EQ(t_log_count(WARNING), 1);
+        quiet();
+        T_CHECK(out.keyings == 1 && out.tx_samples > 0 && !out.keyed);
+        rig_clear();
+        rig_squelch(&R, true);
+        rig_play(&R, clip, n);
+        rig_squelch(&R, false);
+        rig_idle(&R, 300);
+        T_CHECK(engine_parrot_playing(R.eng));
+        quiet();
+        check_audio();
+        T_CHECK(out.keyings == 1 && out.tx_samples > 0 && !out.keyed && out.sent == 0);
+        ARMED(true);
+        read_error = 0;
+        TI[2].stuck = 0;
+        down();
+    }
+    free(clip);
+
+    /* A failed ALSA write must not count as a completed CW or echo. */
+    begin();
+    fail_write = true;
+    OK(ARM);
+    quiet(); ARMED(false);
+    OK(ARM); T_CHECK(strstr(reply, "\"replayed\":false"));
+    down();
+    fail_write = false;
+    begin();
+    OK(ARM);
     quiet(); ARMED(true);
-    OK("parrot off"); ARMED(false);
-    end();
+    fail_write = true;
+    rig_over(&R, tone, RATE);
+    quiet();
+    OK(ARM); T_CHECK(strstr(reply, "\"replayed\":false"));
+    fail_write = false;
+    down();
+
+    /* Next unconfigured boot starts a fresh radio and can arm again. */
+    begin();
+    ARMED(false);
+    R.cfg.radios[0].board_band = BAND_VHF;
+    OK(ARM); quiet(); ARMED(true);
+    for (int k = 0; k < 2; k++)
+        T_CHECK(TI[0].v[k] == 57 && TI[1].v[k] == 125 && TI[2].v[k] == 7);
+    T_CHECK(out.keyings == 1 && !out.keyed);
+    down();
+    /* A subsequent configured boot inherits no arming from this process. */
+    card(WM, 3);
+    up(CODEC_WM8960, false);
+    R.cfg.radios[0].board_band = BAND_UHF;
+    NO(ARM, "Not ready"); ARMED(false); SILENT();
+    down();
     return t_done("bench");
 }
 END
 mkdir "$d/build"
 cd tests/radio
 make -s SRC="$d/src" BUILD="$d/build" -f Makefile -f - "$d/build/test" <<'END'
-$(BUILD)/test: $(BUILD)/../test.c rig.c ../vocoder/t_log.c
+$(BUILD)/test: $(BUILD)/../test.c $(BUILD)/../rig.c ../vocoder/t_log.c
 	@mkdir -p $(BUILD)/tmp
-	$(CC) $(CFLAGS) -I. -I$(SRC) -o $@ $^ $(addprefix $(SRC)/,$(addsuffix .c,$(PARTS) $(NEW) $(SOFT))) $(LIBS)
+	$(CC) $(CFLAGS) -Wl,--wrap=snd_ctl_elem_read -I. -I$(SRC) -o $@ $^ $(addprefix $(SRC)/,$(addsuffix .c,$(PARTS) $(NEW) $(SOFT))) $(LIBS)
 END
 T_TMPDIR="$d/build/tmp" "$d/build/test"

@@ -35,6 +35,8 @@ from smartspot_setup import apply, radio                           # noqa: E402 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "src")
 CONF5 = test_radio.CONF.replace("[audio]\n", "[audio]\nti_output_max = 139    # as in the TI images: nothing goes by it any more\n")
 ID = "rf-guru-hotspot-uhf-5th-gen:ti_input=47,ti_output=125,ti_lo_gain=6"
+VHF_ID = "rf-guru-hotspot-vhf-5th-gen:ti_input=57,ti_output=125,ti_lo_gain=7"
+VHF_LINES = ["ti_input = 57", "ti_lo_gain = 7", "ti_output = 125"]
 OUT = {"key": "ti_lo_gain", "value": 6, "db": 0.0}  # the transmit level of the defaults
 WAS = {"input": 20, "output": 9}                    # what somebody chose: +10.0 dB in, the line-out driver at +3.0 dB
 LEVELS = "levels 47 6 tlv320aic3204"
@@ -151,8 +153,8 @@ class Profile(unittest.TestCase):
     def look(self, text=CONF5, **kw):
         return radio._defaults(get_answer(**kw), text)                      # pylint: disable=protected-access
 
-    def test_one_hardware_model_and_two_levels_of_it(self):
-        self.assertEqual(sorted(radio.DEFAULTS), [radio.MODEL])
+    def test_hardware_profiles_and_uhf_levels(self):
+        self.assertEqual(sorted(radio.DEFAULTS), [radio.MODEL, radio.VHF_MODEL])
         p = radio.DEFAULTS[radio.MODEL]
         self.assertEqual(sorted(p), ["converter", "input", "name", "output"], "the receive and the transmit level, what comes before that, and nothing else")
         self.assertEqual((p["input"], p["converter"], p["output"]), (("ti_input", 47, 23.5), ("ti_output", 125, -1.0), ("ti_lo_gain", 6, 0.0)))
@@ -174,10 +176,10 @@ class Profile(unittest.TestCase):
     def test_not_on_any_other(self):
         wrong = [dict(radio__firmware=fw) for fw in ("SA818S_V1.2X", "SA818S_V1.", "sa818s_v1.2", "SA818S_V1.3", "SA818PRO_V1.2", "SA818_V1.2", "", None)]
         wrong += [dict(radio__firmware_whole=v) for v in (False, None, "true", 1)]              # cut off, or a program from before that word
-        wrong += [dict(radio__board_band=v) for v in ("none", "vhf", "UHF", None)]
+        wrong += [dict(radio__board_band=v) for v in ("none", "VHF", "UHF", None)]
         wrong += [dict(radio__board_band="none", radio__band_set="uhf", radio__band_from="manual"),     # UHF chosen by hand: no proof
                   dict(radio__board_band="none", radio__band_from="default"),                          # Auto, which is UHF when nothing says
-                  dict(radio__board_band="vhf", radio__band_set="uhf", radio__band_from="manual", radio__band="uhf")]
+                  dict(radio__board_band="none", radio__band_set="vhf", radio__band_from="manual", radio__band="vhf")]
         wrong += [dict(audio__codec=v) for v in ("wm8960", "WM8960", "TLV320AIC3204", "tlv320aic3104", "unknown", "", None)]
         for kw in wrong:
             with self.subTest(**{k: repr(v) for k, v in kw.items()}):
@@ -290,6 +292,22 @@ class Asked(unittest.TestCase):
                          {"key": "ti_lo_gain", "value": 9, "min": 0, "max": 18, "db": 3.0, "db_step": 1.0}, "the slider: the line-out driver")
         self.nothing_done()
 
+    def test_restore_requires_matching_board_profile(self):
+        self.hot.board = "vhf"
+        d = self.look()
+        self.assertEqual((d["model"], d["id"]), ("RF.Guru Hotspot VHF 5th gen", VHF_ID))
+        self.assertEqual(d["input"], {"key": "ti_input", "value": 57, "db": 28.5})
+        self.assertEqual(d["output"], {"key": "ti_lo_gain", "value": 7, "db": 1.0})
+        self.assertEqual(self.restore(ID)["error"], radio.STALE)
+        self.hot.board = "uhf"
+        self.assertEqual(self.restore(d["id"])["error"], radio.STALE)
+        self.nothing_done()
+        self.hot.board = "vhf"
+        self.assertTrue(self.restore(d["id"])["changed"])
+        self.assertEqual(self.hot.asked(), ["levels 57 7 tlv320aic3204"])
+        self.assertEqual(without(self.read(), *VHF_LINES), CONF5)
+        self.assertTrue(self.look()["applied"])
+
     def test_restored_read_back_and_kept(self):
         a = self.restore()
         self.assertEqual(a, {"ok": True, "changed": True, "input": {"key": "ti_input", "value": 47, "db": 23.5}, "output": OUT})
@@ -386,7 +404,7 @@ class Asked(unittest.TestCase):
         self.nothing_done()
 
     def test_not_on_other_hardware(self):
-        for kw in ({"fw": "SA818S_V1.3"}, {"fw": "SA818S_V1.2X"}, {"whole": False}, {"whole": None}, {"board": "none"}, {"board": "vhf"},
+        for kw in ({"fw": "SA818S_V1.3"}, {"fw": "SA818S_V1.2X"}, {"whole": False}, {"whole": None}, {"board": "none"}, {"board": "vhf", "whole": False},
                    {"codec": "wm8960"}, {"before": True}):
             with self.subTest(**kw):
                 saved = {k: getattr(self.hot, k) for k in kw}
@@ -668,6 +686,18 @@ class NewCard(unittest.TestCase):
         self.assertEqual((a["audio"]["input"]["value"], a["audio"]["output"]["value"]), (47, 6))
         self.assertEqual(self.b.events("start smartspotd.service") + self.b.events("restart smartspotd.service"), [])
 
+    def test_vhf_board_fresh_and_saved(self):
+        self.card(board="vhf")
+        self.b.run(15)
+        self.assertEqual(self.hot.asked(), ["levels 57 7 tlv320aic3204"])
+        self.assertEqual(without(self.read(), *VHF_LINES), CONF5)
+        self.assertFalse(os.path.exists(self.note))
+        for line in ("ti_input = 20", "ti_output = 125", "ti_lo_gain = 6"):
+            text = CONF5.replace("[audio]", "[audio]\n" + line)
+            self.card(text, board="vhf")
+            self.b.run(120)
+            self.left_alone(text, note=False)
+
     def test_after_that_it_is_the_owners(self):
         self.b.run(15)
         self.assertTrue(self.b.ask({"op": "radio-level", "which": "output", "value": 4})["ok"])
@@ -705,7 +735,7 @@ class NewCard(unittest.TestCase):
         self.assertEqual((self.hot.asked(), self.read()), ([], CONF5), "nor is that a note")
 
     def test_no_other_hardware_and_nothing_that_is_not_known_for_sure(self):
-        wrong = [{"fw": "SA818S_V1.3"}, {"fw": "SA818_V1.2"}, {"fw": ""}, {"whole": False}, {"board": "none"}, {"board": "vhf"},
+        wrong = [{"fw": "SA818S_V1.3"}, {"fw": "SA818_V1.2"}, {"fw": ""}, {"whole": False}, {"board": "none"}, {"board": "vhf", "whole": False},
                  {"codec": "wm8960"}, {"codec": "unknown"}, {"both": False}, {"digital": True}, {"top": 5}]
         for kw in wrong:
             with self.subTest(**kw):

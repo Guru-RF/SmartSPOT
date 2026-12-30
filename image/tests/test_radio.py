@@ -1181,7 +1181,7 @@ class Asked(unittest.TestCase):
         wrong = {"fw": ["SA818S_V1.2X", "SA818S_V1.20", "SA818S_V1.", "sa818s_v1.2", "SA818S_v1.2", "SA818S_V1.2 ", " SA818S_V1.2", "SA818S_V1", "SA818_V1.2",
                         "SA818PRO_V1.2", "SA818S_V1.3", "SA818S-V1.2", "XSA818S_V1.2", "SA818S_V1.2.1", "", 12, None],
                  "whole": [False, None, "true", 1],
-                 "board": ["vhf", "none", "UHF", "auto", "", None],
+                 "board": ["none", "UHF", "auto", "", None],
                  "codec": ["WM8960", "wm8960", "unknown", "", "TLV320AIC3204", "tlv320aic3204 ", "tlv320aic3104", "tlv320aic32x4", None]}
         for key, values in wrong.items():
             for v in values:
@@ -1206,7 +1206,7 @@ class Asked(unittest.TestCase):
         self.assertEqual((r["band"], r["band_from"], r["model"]), ("uhf", "default", ""))
         r = self.model(board="vhf")             # the board says VHF and UHF is set by hand
         self.hot.band = "uhf"
-        self.assertEqual(self.model()["model"], "")
+        self.assertEqual(self.model()["model"], radio.VHF_MODEL)
         good = self.hot.answer(["get"])         # what the board says has to be one of its three words, or there is no board at all
         for band_set in ("both", None, ["uhf"]):
             self.hot.say["get"] = dict(good, radio=dict(good["radio"], board_band="uhf", band_set=band_set))

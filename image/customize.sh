@@ -354,9 +354,16 @@ if [ "${SMARTSPOT_BENCH_PRINT:-0}" = 1 ]; then
     install -m 755 "$bench/radio" /usr/local/lib/smartspot-bench/
     install -m 644 "$bench/bench.py" /usr/local/lib/smartspot-bench/
     install -m 644 "$bench/smartspot-bench-print.service" /etc/systemd/system/
+    # Give the bench radio the normal daemon's permissions and hardware
+    # checks, but no enable link or override of smartspotd.service.
+    system=/etc/systemd/system
+    {
+        sed '/^\[Install\]/,$d' "$system/smartspotd.service"
+        cat "$system/smartspotd.service.d/"{10-image,20-audio,25-ti-audio}.conf "$bench/radio.conf"
+    } >"$system/smartspot-bench-radio.service"
     systemctl enable smartspot-bench-print.service
     systemctl is-enabled --quiet smartspot-bench-print.service || fail "bench program is not enabled"
-    info "TEST only: one credential sheet and one minute of internal parrot"
+    info "TEST only: two Brother labels once, buffered CW and local parrot after writing board levels on each boot without a callsign"
 fi
 install -m 755 "$SRC/ah-test" /usr/local/sbin/ah-test
 # The unit names the project's documentation: in the image, the public repository and no other GitHub address
@@ -439,6 +446,16 @@ with open("/etc/smartspotd/smartspotd.conf", "w", encoding="utf-8") as f:
 EOF
 chown root:"$SERVICE_USER" /etc/smartspotd/smartspotd.conf
 chmod 0660 /etc/smartspotd/smartspotd.conf
+if [ "${SMARTSPOT_BENCH_PRINT:-0}" = 1 ]; then
+    python3 -I - <<'EOF'
+import sys
+from pathlib import Path
+sys.path.insert(0, "/usr/local/lib/smartspot-setup")
+from smartspot_setup import radio
+fresh = Path("/etc/smartspotd/smartspotd.conf").read_text()
+Path(radio.FACTORY_RADIO).write_text(radio.radio_sections(fresh))
+EOF
+fi
 ! "$LIB/bin/smartspot-ready" 2>/dev/null || fail "smartspot-ready lets the daemon start with N0CALL"
 info "smartspotd $VERSION installed; callsign N0CALL, it does not start before the owner gives one"
 [ -z "$TI_OUTPUT_MAX" ] || info "[audio] ti_output_max = $TI_OUTPUT_MAX, for a hotspot program from before ti_lo_gain; no level is set here"

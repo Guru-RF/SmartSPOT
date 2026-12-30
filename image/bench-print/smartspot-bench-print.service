@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [Unit]
-Description=SmartSPOT bench credential sheet and one minute of radio echo
-ConditionFirstBoot=yes
+Description=SmartSPOT bench setup labels and parrot on unconfigured boots
 RequiresMountsFor=/boot/firmware
 Wants=smartspot-setup.service
 After=smartspot-setup.service smartspotd.service

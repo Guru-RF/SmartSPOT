@@ -252,6 +252,7 @@ class Controller:
                       for p in net.saved],
             "country": self.state.get("country") or "",
             "callsign": nodeconf.callsign(self.env),
+            "bench_reset": os.path.isfile(self.env.p(radio.FACTORY_RADIO)),
             "ssh": sshkeys.status(self.env),
             "hostname": net.hostname(),
             "lan": {"on": bool(self.cfg["lan_portal"]), "addresses": [a.split("/")[0] for _, a in net.lan]},
@@ -446,6 +447,13 @@ class Controller:
             return {"ok": True, "fingerprint": key["fingerprint"]}, False
         if op == "ssh-remove":
             sshkeys.remove(env, self._text(req, "fingerprint", 64))
+            return {"ok": True}, False
+        if op == "factory-reset":
+            radio.factory_reset(env, self.links.keep)
+            self.levels_due = True
+            self.levels_next = self.levels_tries = 0
+            self.levels_why = ""
+            self.log("bench callsign and radio settings reset")
             return {"ok": True}, False
         if op == "callsign":
             call = nodeconf.set_callsign(env, self._text(req, "callsign", 40))
