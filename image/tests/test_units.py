@@ -141,6 +141,7 @@ class KeyFiles(unittest.TestCase):
         self.assertEqual((kf["wifi"]["mode"], kf["wifi"]["band"], kf["wifi"]["channel"]), ("ap", "bg", "6"))
         self.assertEqual((kf["wifi-security"]["key-mgmt"], kf["wifi-security"]["proto"], kf["wifi-security"]["pairwise"]),
                          ("wpa-psk", "rsn;", "ccmp;"))
+        self.assertEqual(kf["wifi-security"]["pmf"], "1")   # off: see netctl.ap_keyfile() for why
         self.assertEqual(kf["ipv4"], {"method": "manual", "address1": "192.168.249.1/24", "never-default": "true"})
         self.assertEqual(kf["ipv6"], {"method": "disabled"})
 

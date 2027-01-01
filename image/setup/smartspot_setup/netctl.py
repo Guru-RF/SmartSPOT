@@ -116,6 +116,11 @@ def ap_keyfile(ident, cfg):
         "[wifi]", "mode=ap", "ssid=" + kf_bytes(ident["ssid"].encode()), "band=bg",
         "channel=%d" % cfg["ap_channel"], "",
         "[wifi-security]", "key-mgmt=wpa-psk", "proto=rsn;", "pairwise=ccmp;", "group=ccmp;",
+        # Protected Management Frames off, in words NetworkManager's keyfile takes (pmf=1, "disable"): left at its
+        # default, wpa_supplicant's AP mode advertises 802.11w on its own (newer wpa_supplicant versions do this
+        # even for a plain WPA2-PSK network, without SAE), and a Mac that sees that capability bit set tries PMF
+        # too and never finishes joining: the passphrase is right, but the Mac says it is not.
+        "pmf=1",
         "psk=" + kf_string(ident["psk"]), "",
         # A fixed address and nothing else: no "shared", so no forwarding and no NAT.
         "[ipv4]", "method=manual", "address1=" + address, "never-default=true", "",
