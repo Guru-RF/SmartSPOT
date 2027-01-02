@@ -284,6 +284,42 @@ static void no_answer(void)
 	down();
 }
 
+/* Every answer can be heard in what is received (issue #12): not one more than it takes. */
+static void once(void)
+{
+	T_CASE("the module is asked once for every opening of the squelch");
+	up();
+	M.rssi = 101;
+	M.rssi_ms = 0;
+	int was = M.asked;
+	for (int i = 0; i < 20; i++) { radio_rssi_once(R.mgr, 0); turn(); }
+	T_EQ(M.asked, was);                                        /* nobody there */
+	squelch(true);
+	radio_rssi_once(R.mgr, 0);
+	answered(1);
+	IS(last(), "\"rssi\":101,\"cos_open\":true");
+	for (int i = 0; i < 100; i++) { radio_rssi_once(R.mgr, 0); turn(); }
+	t_msleep(50);
+	T_EQ(M.asked, was + 1);
+	IS(look(), "\"cos_open\":true,\"rssi\":101");              /* and that stays what it is */
+
+	T_CASE("... and again for the next one, also when nobody saw it close");
+	fresh();
+	squelch(false);
+	M.rssi = 95;
+	squelch(true);
+	radio_rssi_once(R.mgr, 0);
+	answered(1);
+	IS(last(), "\"rssi\":95,\"cos_open\":true");
+	M.rssi = 88;
+	rig_squelch_blink(&R);
+	radio_rssi_once(R.mgr, 0);
+	answered(2);
+	IS(last(), "\"rssi\":88,\"cos_open\":true");
+	T_EQ(M.asked, was + 3);
+	down();
+}
+
 int main(void)
 {
 	if (module_start(&M, "0,434.9250,434.9250,0000,8,0000") != 0) { perror("module"); return 2; }
@@ -295,6 +331,7 @@ int main(void)
 	steady();
 	too_late();
 	no_answer();
+	once();
 	serial_worker_stop(sw);
 	serial_worker_free(sw);         /* closes the module, too */
 	module_stop(&M);

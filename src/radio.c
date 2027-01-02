@@ -17,6 +17,7 @@ struct radio_mgr {
 
     radio_state_t    st[CFG_MAX_RADIOS];
     unsigned         carrier[CFG_MAX_RADIOS];   /* another number whenever the squelch moves */
+    bool             rssi_asked[CFG_MAX_RADIOS]; /* ... and whether the module was asked about this one */
     uint64_t         tx_delay_deadline[CFG_MAX_RADIOS];  /* 0 = none */
     uint64_t         tx_tail_deadline[CFG_MAX_RADIOS];
 };
@@ -156,6 +157,14 @@ void radio_request_rssi(radio_mgr_t *m, int idx)
         return;
     sw_cmd_t c = { .type = SW_RSSI, .radio_idx = (uint8_t)idx, .carrier = m->carrier[idx] };
     serial_worker_submit(m->sw, &c);
+}
+
+void radio_rssi_once(radio_mgr_t *m, int idx)
+{
+    if (idx < 0 || idx >= m->n || !m->st[idx].cos_open || m->rssi_asked[idx])
+        return;
+    m->rssi_asked[idx] = true;
+    radio_request_rssi(m, idx);
 }
 
 int radio_push_tx_audio(radio_mgr_t *m, int idx, const uint8_t *opus, int len)
@@ -343,12 +352,14 @@ bool radio_on_cos_event(radio_mgr_t *m, int idx)
             audio_set_cos(m->audio, idx, false);
             audio_set_cos(m->audio, idx, true);
             m->carrier[idx]++;
+            m->rssi_asked[idx] = false;
         }
         return false;
     }
     m->st[idx].cos_open = open;
     m->st[idx].last_rssi = -1;
     m->carrier[idx]++;
+    m->rssi_asked[idx] = false;
     audio_set_cos(m->audio, idx, open);
     log_debug("radio %d: COS %s", idx, open ? "open" : "closed");
     return true;

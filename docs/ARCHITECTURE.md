@@ -323,7 +323,7 @@ The engine chooses the outgoing tone for the link and talkgroup supplying the au
 
 - **CDCSS/DCS:** out of v1 scope (driver emits CTCSS indices only). Future: extend `sa818_set_group` with `D...N/I` encoding.
 
-Runtime re-programming (a `*<code>#` mapped to a freq/CTCSS change, if ever configured) goes async through the serial-worker queue. RSSI is telemetry only (2 s poll), never a gating decision.
+Runtime re-programming (a `*<code>#` mapped to a freq/CTCSS change, if ever configured) goes async through the serial-worker queue. RSSI is telemetry only, asked once for every opening of the squelch (on an SA868S every answer puts a tick in the received audio), never a gating decision.
 
 ---
 

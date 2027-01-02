@@ -1694,7 +1694,7 @@ class Meters(Rig):
 
     def test_no_level_without_a_carrier_whenever_the_radio_module_answers(self):
         d, guest = self.dash(), unit.Page(self.house)
-        unit.put(unit.BOARD + "/rssi_ms", "250\n", 0o666)        # it is asked every 300 ms while there is a carrier: most of the time one answer is on its way
+        unit.put(unit.BOARD + "/rssi_ms", "250\n", 0o666)        # it is asked once when the squelch opens, and takes its time to answer
 
         def now():
             s, g = unit.Control().ask("get_state")["result"]["radio"], self.seen_by(guest)["state"]["radio"]
