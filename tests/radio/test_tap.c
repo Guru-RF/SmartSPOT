@@ -32,7 +32,25 @@ int snd_pcm_open(snd_pcm_t **p, const char *name, snd_pcm_stream_t s, int mode)
 	return 0;
 }
 int snd_pcm_close(snd_pcm_t *p) { (void)p; return 0; }
-int snd_pcm_prepare(snd_pcm_t *p) { (void)p; return 0; }
+/* ... and, for dry(), how much it has to play: every period it gives takes one of them away, and when nothing is left it says
+ * -EPIPE until it is prepared. It plays from the first period that is written, as audio.c sets it. */
+static bool counts;
+static _Atomic int has, xruns, stall_at;
+static _Atomic bool is_dry;
+int snd_pcm_prepare(snd_pcm_t *p)
+{
+	if ((void *)p == (void *)&play) { atomic_store(&is_dry, false); atomic_store(&has, 0); }
+	return 0;
+}
+static void play_on(int frames)
+{
+	if (atomic_load(&has) <= 0 || atomic_load(&is_dry)) return;          /* it does not run */
+	if (atomic_fetch_sub(&has, frames) <= frames) {
+		atomic_store(&has, 0);
+		atomic_store(&is_dry, true);
+		atomic_fetch_add(&xruns, 1);
+	}
+}
 int snd_pcm_start(snd_pcm_t *p) { (void)p; return 0; }
 int snd_pcm_drop(snd_pcm_t *p) { (void)p; return 0; }
 int snd_pcm_hw_params_any(snd_pcm_t *p, snd_pcm_hw_params_t *h) { (void)p; (void)h; return 0; }
@@ -56,6 +74,7 @@ snd_pcm_sframes_t snd_pcm_readi(snd_pcm_t *p, void *buf, snd_pcm_uframes_t n)
 	int k = atomic_load(&card_n);
 	(void)p;
 	nap_us(k < PERIODS ? atomic_load(&card_wait_us) : 2000);
+	if (counts) play_on(k == atomic_load(&stall_at) ? 10 * PERIOD : (int)n);      /* once this program came much too late */
 	if (split) {
 		if (n > PERIOD / 2) n = PERIOD / 2;
 		for (int i = 0; i < (int)n; i++) {
@@ -77,6 +96,10 @@ snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *p, const void *buf, snd_pcm_uframes_
 	const int16_t *b = buf;
 	int k = atomic_load(&card_n) - 1;
 	(void)p;
+	if (counts) {
+		if (atomic_load(&is_dry)) return -EPIPE;
+		atomic_fetch_add(&has, (int)n);
+	}
 	if (split && k >= 0) {                 /* accept at most 73 stereo frames per call */
 		if (n > 73) n = 73;
 		for (int i = 0; i < (int)n && played < RATE; i++) output[played++] = b[2 * i];
@@ -121,6 +144,26 @@ static void split_transfers(const audio_config_t *cfg, const audio_layout_t *lay
 	audio_free(a);
 	split = false;
 	atomic_store(&card_n, 0);
+}
+
+/* The playback runs dry once. It went on doing so every period or two, for hours, which is heard as fast clicks (issue #12). */
+static void dry(const audio_config_t *cfg, const audio_layout_t *layout)
+{
+	T_CASE("the playback runs dry once: it has its cushion back, and does not run dry again");
+	counts = true;
+	atomic_store(&stall_at, 50);
+	a = audio_new(cfg, layout);
+	if (!a || audio_start(a) != 0) { t_log_dump(); exit(2); }
+	T_WAIT(atomic_load(&card_n) >= 500, 5000);
+	audio_stop(a);
+	T_EQ(atomic_load(&xruns), 1);
+	T_CHECK_MSG(atomic_load(&has) >= (cfg->buffer_periods - 2) * PERIOD && atomic_load(&has) <= cfg->buffer_periods * PERIOD,
+	            "%d frames in the playback", atomic_load(&has));
+	audio_free(a);
+	counts = false;
+	atomic_store(&card_n, 0);
+	memset(card_out, 0, sizeof card_out);
+	for (int k = 0; k < PERIODS; k++) atomic_store(&card_has[k], 0);
 }
 
 /* One period, against what the card knows of it. `since`: what the card had given when the taps were switched on. */
@@ -215,6 +258,7 @@ int main(void)
 	l.channel[0] = AUDIO_CH_LEFT;
 	l.gate[0] = RX_GATE_COS;
 	split_transfers(&cfg.audio, &l);
+	dry(&cfg.audio, &l);
 	a = audio_new(&cfg.audio, &l);
 	if (!a || audio_start(a) != 0) { t_log_dump(); return 2; }
 	on_and_off();

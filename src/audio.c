@@ -285,6 +285,9 @@ struct audio {
     /* scratch (audio thread only) */
     int16_t        *capbuf;     /* period*2 interleaved */
     int16_t        *playbuf;    /* period*2 interleaved */
+    int16_t        *silence;    /* ... the same, and nothing in it: the cushion of the playback */
+    unsigned        play_xruns; /* times the playback ran dry, not in the log yet */
+    uint64_t        play_xrun_ms;   /* when the log was last told */
     int16_t        *mono;       /* period mono scratch  */
     uint8_t         pkt[AH_MAX_OPUS];
 };
@@ -452,8 +455,9 @@ audio_t *audio_new(const audio_config_t *acfg, const audio_layout_t *layout)
 
     a->capbuf  = malloc(sizeof(int16_t) * (size_t)a->period * 2);
     a->playbuf = malloc(sizeof(int16_t) * (size_t)a->period * 2);
+    a->silence = calloc((size_t)a->period * 2, sizeof(int16_t));
     a->mono    = malloc(sizeof(int16_t) * (size_t)a->period);
-    if (!a->capbuf || !a->playbuf || !a->mono || a->rx_eventfd < 0) {
+    if (!a->capbuf || !a->playbuf || !a->silence || !a->mono || a->rx_eventfd < 0) {
         audio_free(a);
         return NULL;
     }
@@ -1307,21 +1311,55 @@ static void build_playback(audio_t *a, int frames)
 }
 
 /* ALSA counts stereo frames. A short write has consumed only the prefix. Dropping
- * the rest would splice the next period onto it at a different CTCSS phase. */
-static void write_period(audio_t *a)
+ * the rest would splice the next period onto it at a different CTCSS phase.
+ * Returns 0, or what ALSA said: then the stream has to be made usable again. */
+static int write_frames(audio_t *a, const int16_t *pcm)
 {
     int sent = 0;
     while (sent < a->period && !atomic_load(&a->stop)) {
-        snd_pcm_sframes_t w = snd_pcm_writei(a->play, a->playbuf + 2 * sent, (snd_pcm_uframes_t)(a->period - sent));
+        snd_pcm_sframes_t w = snd_pcm_writei(a->play, pcm + 2 * sent, (snd_pcm_uframes_t)(a->period - sent));
         if (w == -EINTR)
             continue;
-        if (w <= 0) {
-            if (!w || xrun_recover(a->play, (int)w) != 0)
-                log_warn("audio: playback write: %s", w ? snd_strerror((int)w) : "no progress");
-            break;
-        }
+        if (w <= 0)
+            return w ? (int)w : -EIO;
         sent += (int)w;
     }
+    return 0;
+}
+
+/* The playback ran dry and was prepared again: it is empty. One period goes in for every one that is captured, so
+ * it would stay a period from empty and run dry every period from then on. Put the silence back that it had at the
+ * start, less what the capture has waiting: those periods follow at once. */
+static void refill_playback(audio_t *a)
+{
+    snd_pcm_sframes_t waiting = snd_pcm_avail_update(a->cap);
+    int n = a->cfg.buffer_periods - 2 - (waiting > 0 ? (int)(waiting / a->period) : 0);
+    while (n-- > 0 && write_frames(a, a->silence) == 0) { }
+}
+
+/* At most one line in ten seconds: this is the audio thread. */
+static void tell_underruns(audio_t *a)
+{
+    uint64_t now = mono_ms();
+    if (!a->play_xruns || (a->play_xrun_ms && now - a->play_xrun_ms < 10000))
+        return;
+    log_warn("audio: playback ran dry (%u times since the last message)", a->play_xruns);
+    a->play_xruns = 0;
+    a->play_xrun_ms = now;
+}
+
+static void write_period(audio_t *a)
+{
+    int err = write_frames(a, a->playbuf);
+    if (err == -EPIPE || err == -ESTRPIPE) {
+        a->play_xruns++;
+        xrun_recover(a->play, err);
+        refill_playback(a);
+        err = write_frames(a, a->playbuf);
+    }
+    if (err)
+        log_warn("audio: playback write: %s", snd_strerror(err));
+    tell_underruns(a);
 }
 
 static void *audio_main(void *arg)
@@ -1331,9 +1369,8 @@ static void *audio_main(void *arg)
     snd_pcm_prepare(a->play);
 
     /* Prime the playback buffer with silence so it starts cleanly. */
-    memset(a->playbuf, 0, sizeof(int16_t) * (size_t)a->period * 2);
     for (int i = 0; i < a->cfg.buffer_periods - 1; i++)
-        write_period(a);
+        write_frames(a, a->silence);
 
     snd_pcm_start(a->cap);
 
@@ -1905,6 +1942,7 @@ void audio_free(audio_t *a)
     if (a->digit_ring) frame_ring_free(a->digit_ring);
     free(a->capbuf);
     free(a->playbuf);
+    free(a->silence);
     free(a->mono);
     free(a);
 }
