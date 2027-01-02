@@ -68,6 +68,9 @@ int  radio_set_filter(radio_mgr_t *m, int idx, int emphasis, int highpass, int l
 int  radio_set_rx_gate(radio_mgr_t *m, int idx, rx_gate_t gate);
 void radio_ptt(radio_mgr_t *m, int idx, bool on);
 void radio_request_rssi(radio_mgr_t *m, int idx);
+/* Ask how strong the signal is, once for every opening of the squelch; to be called from the event loop. Not again and
+ * again: on an SA868S every answer puts a loud tick in the audio that is being received (issue #12). */
+void radio_rssi_once(radio_mgr_t *m, int idx);
 
 /* Hand a received Opus packet (from the network) to the radio's TX path. */
 int  radio_push_tx_audio(radio_mgr_t *m, int idx, const uint8_t *opus, int len);

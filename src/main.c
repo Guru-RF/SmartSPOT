@@ -52,7 +52,6 @@
 #include <assert.h>
 
 #define DEFAULT_CONFIG     "/etc/smartspotd/smartspotd.conf"
-#define RSSI_POLL_MS       300   /* while squelch is open: fast enough for a smooth RX S-meter */
 #define LB_MAX_FRAMES      1000     /* ~20 s of 20 ms parrot buffer */
 #define NET_IDLE_UNKEY_MS  700      /* engine: unkey TX if network goes quiet */
 #define HOTSPOT_RADIO      0
@@ -812,7 +811,6 @@ int main(int argc, char **argv)
              cfg.n_radios, cfg.audio.sample_rate,
              loopback ? "loopback" : "reflector");
 
-    uint64_t last_rssi_ms = 0;
     int audio_fd  = audio_rx_fd(audio);
     int serial_fd = serial_worker_result_fd(sw);
     for (int i = 0; i < n_links; i++) {
@@ -928,17 +926,8 @@ int main(int argc, char **argv)
             if (pa != PWR_NONE) run_power_action(pa);
         }
 
-        if (now - last_rssi_ms > RSSI_POLL_MS) {
-            last_rssi_ms = now;
-            for (int i = 0; i < cfg.n_radios; i++) {
-                /* RSSI only means something while a signal is being received;
-                 * polling it with the squelch closed just reads the noise floor
-                 * and spams the log + the serial link. */
-                const radio_state_t *rst = radio_mgr_state(mgr, i);
-                if (rst && rst->cos_open)
-                    radio_request_rssi(mgr, i);
-            }
-        }
+        for (int i = 0; i < cfg.n_radios; i++)
+            radio_rssi_once(mgr, i);
 
         for (int k = 0; k < nfd; k++) {
             if (!pfd[k].revents)

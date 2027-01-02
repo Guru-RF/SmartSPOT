@@ -323,7 +323,7 @@ The engine chooses the outgoing tone for the link and talkgroup supplying the au
 
 - **CDCSS/DCS:** out of v1 scope (driver emits CTCSS indices only). Future: extend `sa818_set_group` with `D...N/I` encoding.
 
-Runtime re-programming (a `*<code>#` mapped to a freq/CTCSS change, if ever configured) goes async through the serial-worker queue. RSSI is telemetry only (2 s poll), never a gating decision.
+Runtime re-programming (a `*<code>#` mapped to a freq/CTCSS change, if ever configured) goes async through the serial-worker queue. RSSI is telemetry only, asked once for every opening of the squelch (on an SA868S every answer puts a tick in the received audio), never a gating decision.
 
 ---
 
@@ -331,7 +331,7 @@ Runtime re-programming (a `*<code>#` mapped to a freq/CTCSS change, if ever conf
 
 ### ALSA / codec
 - Device `plughw:0` (WM8960), opened twice (capture + playback), `SND_PCM_ACCESS_RW_INTERLEAVED`, `S16_LE`, **2-channel stereo** code path (mono radio uses Left).
-- **Sample rate 16000 Hz** (retuned from AetherLink's 48 kHz to match the reflector codec). **Period 320 frames = 20 ms.** Buffer 4 periods (80 ms). xrun recovery: `-EPIPE`→prepare, `-ESTRPIPE`→resume/prepare.
+- **Sample rate 16000 Hz** (retuned from AetherLink's 48 kHz to match the reflector codec). **Period 320 frames = 20 ms.** Buffer 4 periods (80 ms). xrun recovery: `-EPIPE`→prepare, `-ESTRPIPE`→resume/prepare; the playback then gets its silence back (`refill_playback()`), or it would run dry again every period, and the log says so, at most once in ten seconds.
 
 > `[NEEDS LIVE VERIFICATION]` The legacy box runs the WM8960 at **48000 Hz** (`CARD_SAMPLE_RATE=48000`) and lets svxlink resample to/from 16 kHz internally. Running the WM8960 **natively at 16 kHz** is asserted to be clean but is **not verified** against the HAT/driver. Fallback plan if 16 kHz does not clock cleanly: run ALSA at 48 kHz and resample 48↔16 kHz in `audio.c` (adds CPU + a resampler dependency such as libsamplerate or a fixed 3:1 polyphase filter). Decide on bring-up.
 

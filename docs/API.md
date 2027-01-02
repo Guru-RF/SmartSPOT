@@ -203,7 +203,7 @@ All events have `type` + `ts`. Field set per type:
 | `lock` | `kind` (`soft\|hard\|mute`), `on` (bool), `slot, target` | `*0#` (soft), the `lock_hard` and `mute` features (`#5#` and `#1#` in the template, §10) (`hard_locked`, `muted[]`) |
 | `parrot` | `armed` (bool) | The internal parrot was armed or disarmed: `#2#` (or another code for it), or the Radio tab of the setup pages (`src/radioctl.h`); no command here does either. Not for a guest |
 | `level` | `carrier` (bool), `peak_db, rms_db` (dBFS), `clipped` (samples) | RX converter level, every 150 ms for 5 s after a `level` command |
-| `rssi` | `radio, rssi, cos_open` | an answer of the radio module about the carrier that is there now, every 0.3 s while there is one; `-1, false` when the squelch closes |
+| `rssi` | `radio, rssi, cos_open` | the radio module's answer about the carrier that is there now, asked once when the squelch opens (every answer can be heard as a tick in the received audio); `-1, false` when the squelch closes |
 | `meter` | `t, dt, rate, band_hz, in, out` (§7.1; no `ts`) | The audio meter, every 50 ms for 5 s after a `meter` command, **only to the client that sent it** |
 | `listen` | `on` (false), `stream`, `why` | The daemon ended what this client listened to (§7.1; no `ts`) |
 | `ptt` | `session`, `granted` (bool), `owner` (`none\|rf\|net\|remote\|unit`), `why?` | Who has the channel, **only to a client with a remote session** (§7.2) |
